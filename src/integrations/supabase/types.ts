@@ -1398,6 +1398,268 @@ export type Database = {
         }
         Relationships: []
       }
+      player_device_revocations: {
+        Row: {
+          auth_session_id: string
+          revoked_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          auth_session_id: string
+          revoked_at?: string
+          user_id: string
+        }
+        Update: {
+          auth_session_id?: string
+          revoked_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      player_devices: {
+        Row: {
+          auth_session_id: string
+          capabilities: NonNullable<Json>
+          client_version: string
+          created_at: string
+          device_id: string
+          last_seen_at: string
+          name: string
+          platform: string
+          revoked_at: string | null
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          auth_session_id?: string
+          capabilities?: NonNullable<Json>
+          client_version: string
+          created_at?: string
+          device_id: string
+          last_seen_at?: string
+          name: string
+          platform: string
+          revoked_at?: string | null
+          user_id: string
+        }
+        Update: {
+          auth_session_id?: string
+          capabilities?: NonNullable<Json>
+          client_version?: string
+          created_at?: string
+          device_id?: string
+          last_seen_at?: string
+          name?: string
+          platform?: string
+          revoked_at?: string | null
+          user_id?: string
+        }
+        Relationships: []
+      }
+      player_listen_events: {
+        Row: {
+          album: string
+          artist: string
+          completed: boolean
+          device_id: string
+          duration_seconds: number
+          event_id: string
+          listened_seconds: number
+          playback_session_id: string
+          scrobble_status: string
+          server_id: string
+          started_at: string
+          title: string
+          track_id: string
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          album?: string
+          artist?: string
+          completed?: boolean
+          device_id: string
+          duration_seconds: number
+          event_id: string
+          listened_seconds: number
+          playback_session_id: string
+          scrobble_status?: string
+          server_id: string
+          started_at: string
+          title: string
+          track_id: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          album?: string
+          artist?: string
+          completed?: boolean
+          device_id?: string
+          duration_seconds?: number
+          event_id?: string
+          listened_seconds?: number
+          playback_session_id?: string
+          scrobble_status?: string
+          server_id?: string
+          started_at?: string
+          title?: string
+          track_id?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "player_listen_events_user_id_device_id_fkey"
+            columns: ["user_id", "device_id"]
+            isOneToOne: false
+            referencedRelation: "player_devices"
+            referencedColumns: ["user_id", "device_id"]
+          },
+          {
+            foreignKeyName: "player_listen_events_user_id_server_id_fkey"
+            columns: ["user_id", "server_id"]
+            isOneToOne: false
+            referencedRelation: "player_server_instances"
+            referencedColumns: ["user_id", "server_id"]
+          },
+        ]
+      }
+      player_playback_state: {
+        Row: {
+          device_id: string
+          playback_session_id: string
+          revision: number
+          server_id: string
+          state: NonNullable<Json>
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          device_id: string
+          playback_session_id: string
+          revision: number
+          server_id: string
+          state: NonNullable<Json>
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          device_id?: string
+          playback_session_id?: string
+          revision?: number
+          server_id?: string
+          state?: NonNullable<Json>
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "player_playback_state_user_id_device_id_fkey"
+            columns: ["user_id", "device_id"]
+            isOneToOne: true
+            referencedRelation: "player_devices"
+            referencedColumns: ["user_id", "device_id"]
+          },
+          {
+            foreignKeyName: "player_playback_state_user_id_server_id_fkey"
+            columns: ["user_id", "server_id"]
+            isOneToOne: false
+            referencedRelation: "player_server_instances"
+            referencedColumns: ["user_id", "server_id"]
+          },
+        ]
+      }
+      player_preferences: {
+        Row: {
+          preferences: NonNullable<Json>
+          revision: number
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          preferences: NonNullable<Json>
+          revision?: number
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          preferences?: NonNullable<Json>
+          revision?: number
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      player_scrobble_claims: {
+        Row: {
+          created_at: string
+          device_id: string
+          playback_session_id: string
+          server_id: string
+          track_id: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          device_id: string
+          playback_session_id: string
+          server_id: string
+          track_id: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          device_id?: string
+          playback_session_id?: string
+          server_id?: string
+          track_id?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "player_scrobble_claims_user_id_device_id_fkey"
+            columns: ["user_id", "device_id"]
+            isOneToOne: false
+            referencedRelation: "player_devices"
+            referencedColumns: ["user_id", "device_id"]
+          },
+          {
+            foreignKeyName: "player_scrobble_claims_user_id_server_id_fkey"
+            columns: ["user_id", "server_id"]
+            isOneToOne: false
+            referencedRelation: "player_server_instances"
+            referencedColumns: ["user_id", "server_id"]
+          },
+        ]
+      }
+      player_server_instances: {
+        Row: {
+          created_at: string
+          name: string
+          server_id: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          name: string
+          server_id: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          name?: string
+          server_id?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       profiles: {
         Row: {
           avatar_url: string | null
@@ -1937,6 +2199,27 @@ export type Database = {
       is_friend_of: { Args: { _other: string }; Returns: boolean }
       join_community_by_code: { Args: { _code: string }; Returns: string }
       message_community: { Args: { _mid: string }; Returns: string }
+      player_claim_scrobble: {
+        Args: {
+          device: string
+          server: string
+          session_id: string
+          track: string
+        }
+        Returns: boolean
+      }
+      player_revoke_device: {
+        Args: { target_device_id: string }
+        Returns: undefined
+      }
+      player_save_preferences: {
+        Args: { expected_revision: number; value: Json }
+        Returns: number
+      }
+      player_session_allowed: {
+        Args: Record<PropertyKey, never>
+        Returns: boolean
+      }
       redeem_modpack_code: { Args: { _code: string }; Returns: string }
       regenerate_invite_code: { Args: { _cid: string }; Returns: string }
       shared_clip_viewable: {

@@ -12,6 +12,8 @@
 //
 // All responses are JSON. CORS is open (*).
 
+import { handleSignout } from "./signout.ts";
+
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
@@ -28,10 +30,10 @@ const corsHeaders = {
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), {
     status,
-    headers: { ...corsHeaders, "Content-Type": "application/json" },
+    headers: { ...corsHeaders, "Content-Type": "application/json", "Cache-Control": "private, no-store" },
   });
 
-const anon = () => createClient(SUPABASE_URL, ANON_KEY);
+const anon = () => createClient(SUPABASE_URL, ANON_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
 const admin = () =>
   createClient(SUPABASE_URL, SERVICE_KEY, {
     auth: { persistSession: false, autoRefreshToken: false },
@@ -41,11 +43,12 @@ const PROFILE_COLS =
   "id, user_id, username, display_name, avatar_url, bio, background_url, background_kind, privacy, pronouns, location, status_emoji, status_text";
 
 const fetchProfileByUserId = async (userId: string) => {
-  const { data } = await admin()
+  const { data, error } = await admin()
     .from("profiles")
     .select(PROFILE_COLS)
     .eq("user_id", userId)
     .maybeSingle();
+  if (error) throw new Error("Profile lookup failed.");
   return data;
 };
 
@@ -120,14 +123,15 @@ Deno.serve(async (req) => {
 
     // ---------- SIGNOUT ----------
     if (path === "/signout" && req.method === "POST") {
-      const auth = req.headers.get("Authorization") ?? "";
-      const token = auth.replace(/^Bearer\s+/i, "");
-      if (!token) return json({ error: "missing bearer token" }, 401);
-      const client = createClient(SUPABASE_URL, ANON_KEY, {
-        global: { headers: { Authorization: `Bearer ${token}` } },
+      const backend = admin();
+      return handleSignout(req, {
+        headers: corsHeaders,
+        verify: async (token) => {
+          const { data, error } = await backend.auth.getUser(token);
+          return { user: data.user, error };
+        },
+        revoke: (token, scope) => backend.auth.admin.signOut(token, scope),
       });
-      await client.auth.signOut();
-      return json({ ok: true });
     }
 
     // ---------- ME (verify token + get profile) ----------
@@ -146,7 +150,7 @@ Deno.serve(async (req) => {
     // profiles must be fetched via an authenticated client that respects RLS.
     if (path === "/profile" && req.method === "GET") {
       const username = url.searchParams.get("username");
-      if (!username) return json({ error: "username required" }, 400);
+      if (!username || !/^[a-zA-Z0-9_]{3,20}$/.test(username)) return json({ error: "valid username required" }, 400);
       const { data, error } = await admin()
         .from("profiles")
         .select(PROFILE_COLS)
@@ -157,7 +161,6 @@ Deno.serve(async (req) => {
       if (!data) return json({ error: "not found" }, 404);
       return json({ profile: data });
     }
-
 
     return json(
       {
@@ -174,6 +177,6 @@ Deno.serve(async (req) => {
       404,
     );
   } catch (e) {
-    return json({ error: e instanceof Error ? e.message : String(e) }, 500);
+    return json({ error: "Account request failed." }, 500);
   }
 });
