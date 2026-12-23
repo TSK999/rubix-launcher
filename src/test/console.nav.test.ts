@@ -23,6 +23,13 @@ describe("console directional navigation", () => {
     expect(pickTarget(from, [], "left")).toBe(-1);
   });
 
+  it("does not treat a wide row surrounding the current control as lying beside it", () => {
+    const minusButton = box(900, 300, 40, 40);
+    const fullWidthRowAbove = box(300, 230, 700, 60);
+    const categoryOnTheLeft = box(0, 500, 200, 40);
+    expect(pickTarget(minusButton, [fullWidthRowAbove, categoryOnTheLeft], "left")).toBe(1);
+  });
+
   it("recognises PlayStation and Xbox controllers for button prompts", () => {
     expect(padKindFromId("DualSense Wireless Controller (STANDARD GAMEPAD Vendor: 054c Product: 0ce6)")).toBe("playstation");
     expect(padKindFromId("Wireless Controller (STANDARD GAMEPAD Vendor: 054c Product: 09cc)")).toBe("playstation");

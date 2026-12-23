@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Plus, Gamepad2, Search, Sparkles, Wand2, MoreHorizontal, Upload, RotateCcw, Check, Settings } from "lucide-react";
 import { useControllerMode } from "@/hooks/useControllerMode";
-import { useNavigate } from "react-router-dom";
+import { Navigate, useNavigate } from "react-router-dom";
+import { getSettings, shouldStartInConsole } from "@/console/settings";
 import { SettingsDialog } from "@/components/SettingsDialog";
 import { useRubixAuth } from "@/hooks/useRubixAuth";
 import { supabase } from "@/integrations/supabase/client";
@@ -429,6 +430,11 @@ const Index = () => {
   const showEmptyFiltered = !showEmptyLibrary && filtered.length === 0;
 
   if (isMobile) return <HomeMobile />;
+  // Open in Console Mode when it was the last interface used, once per app start.
+  if (shouldStartInConsole() && sessionStorage.getItem("rubix:interface-checked") !== "1") {
+    sessionStorage.setItem("rubix:interface-checked", "1");
+    return <Navigate to="/console" replace />;
+  }
 
   return (
     <div className="min-h-screen bg-background text-foreground flex">
@@ -476,6 +482,22 @@ const Index = () => {
                 />
               </div>
             </div>
+
+            <Button
+              variant="outline"
+              className="rounded-2xl h-11 shrink-0 gap-2"
+              title="Switch to Console Mode"
+              onClick={() => {
+                sessionStorage.setItem("rubix:interface-checked", "1");
+                if (getSettings().fullscreenOnStartup && !window.rubix?.isElectron) {
+                  void document.documentElement.requestFullscreen?.().catch(() => {});
+                }
+                navigate("/console");
+              }}
+            >
+              <Gamepad2 className="h-4 w-4" />
+              <span className="hidden lg:inline">Console Mode</span>
+            </Button>
 
             <Button
               variant="outline"

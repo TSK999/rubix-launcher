@@ -1,0 +1,271 @@
+import { useEffect, useRef, useState } from "react";
+import { toast } from "sonner";
+import { Pause, Play } from "lucide-react";
+import { cn } from "@/lib/utils";
+import { searchRawg } from "@/lib/rawg";
+import { useConsole, setCustomization } from "../ConsoleContext";
+import { FocusScope, NavButton } from "../Focus";
+import { AUDIO_ACCEPT, IMAGE_ACCEPT, canPlayAudio, deleteFile, resolveMediaUrl, storeFile, type Soundtrack } from "../customization";
+import { artworkFor, titleOf, updateLibraryGame } from "../data";
+import { ActionRow, Art, SectionTitle, StepperRow, TextPrompt, ToggleRow, Unavailable } from "../ui";
+
+const EMPTY_TRACK: Soundtrack = { src: "", start: 0, volume: 0.8, loop: true, alternates: [] };
+const describe = (ref?: string, label?: string) =>
+  !ref ? "Automatic" : ref.startsWith("file:") ? (label ?? "Uploaded file") : ref.replace(/^https?:\/\//, "").slice(0, 34);
+
+type Prompt = { title: string; initial: string; placeholder?: string; apply: (v: string) => void };
+
+export const Customize = ({ id }: { id: string }) => {
+  const c = useConsole();
+  const game = c.games.find((g) => g.id === id);
+  const custom = c.customs[id] ?? {};
+  const [prompt, setPrompt] = useState<Prompt | null>(null);
+  const [previewing, setPreviewing] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const fileTarget = useRef<{ accept: string; apply: (ref: string, name: string) => void; audio?: boolean } | null>(null);
+  const track = custom.soundtrack ?? EMPTY_TRACK;
+
+  const stopPreview = () => {
+    audioRef.current?.pause();
+    audioRef.current = null;
+    setPreviewing(false);
+    c.holdMusic(false);
+  };
+  useEffect(() => () => {
+    audioRef.current?.pause();
+    c.holdMusic(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  useEffect(() => {
+    if (audioRef.current) audioRef.current.volume = track.volume;
+  }, [track.volume]);
+
+  if (!game) return null;
+  const art = artworkFor(game, custom);
+  const set = (patch: Parameters<typeof setCustomization>[1]) => setCustomization(id, patch);
+  const setTrack = (patch: Partial<Soundtrack>) => set({ soundtrack: { ...track, ...patch } });
+
+  const pickFile = (accept: string, apply: (ref: string, name: string) => void, audio = false) => {
+    fileTarget.current = { accept, apply, audio };
+    if (fileRef.current) {
+      fileRef.current.accept = accept;
+      fileRef.current.value = "";
+      fileRef.current.click();
+    }
+  };
+  const onFile = async (file?: File) => {
+    const target = fileTarget.current;
+    if (!file || !target) return;
+    if (target.audio && !canPlayAudio(file)) {
+      toast.error("This audio format can't be played here", { description: "Try MP3, WAV, OGG or FLAC." });
+      return;
+    }
+    try {
+      target.apply(await storeFile(id, target.audio ? "audio" : "image", file), file.name);
+    } catch {
+      toast.error("Couldn't save that file");
+    }
+  };
+
+  const preview = async () => {
+    if (previewing) return stopPreview();
+    if (!track.src) return;
+    try {
+      c.holdMusic(true);
+      const el = new Audio(await resolveMediaUrl(track.src));
+      el.volume = track.volume;
+      el.loop = track.loop;
+      el.addEventListener("loadedmetadata", () => (el.currentTime = track.start), { once: true });
+      el.addEventListener("ended", stopPreview);
+      audioRef.current = el;
+      await el.play();
+      setPreviewing(true);
+    } catch {
+      stopPreview();
+      toast.error("This soundtrack could not be played");
+    }
+  };
+
+  const autoFill = async () => {
+    setBusy(true);
+    try {
+      const [top] = await searchRawg(game.title, 1);
+      if (!top) return void toast("No match found for this game");
+      updateLibraryGame(id, {
+        cover: game.cover ?? top.cover,
+        genre: game.genre ?? top.genre,
+        developer: game.developer ?? top.developer,
+        description: game.description ?? top.description,
+      });
+      toast.success("Artwork and details updated");
+    } catch {
+      toast.error("Couldn't look this game up");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const imageRows = (label: string, key: "cover" | "background" | "logo") => (
+    <div className="grid grid-cols-[1fr_auto_auto] gap-2" data-nav-row="">
+      <ActionRow
+        label={label}
+        value={describe(custom[key])}
+        onClick={() =>
+          setPrompt({ title: `${label} image address`, initial: custom[key]?.startsWith("file:") ? "" : (custom[key] ?? ""), placeholder: "https://", apply: (v) => set({ [key]: v }) })
+        }
+      />
+      <NavButton className="rounded-lg bg-foreground/10 px-5 text-base focus:bg-foreground focus:text-background" onClick={() => pickFile(IMAGE_ACCEPT, (ref) => set({ [key]: ref }))}>
+        Upload
+      </NavButton>
+      <NavButton
+        disabled={!custom[key]}
+        className="rounded-lg bg-foreground/10 px-5 text-base focus:bg-foreground focus:text-background"
+        onClick={() => {
+          void deleteFile(custom[key]);
+          set({ [key]: undefined });
+        }}
+      >
+        Reset
+      </NavButton>
+    </div>
+  );
+
+  const exeGame = !!game.path && /\.exe$/i.test(game.path);
+
+  return (
+    <FocusScope
+      onBack={() => {
+        stopPreview();
+        c.closeView();
+      }}
+      className="console-fade-in-fast absolute inset-0 z-40 grid grid-cols-[minmax(0,1fr)_26rem] gap-10 bg-background/85 px-[5vw] py-[6vh] backdrop-blur-2xl"
+    >
+      <input ref={fileRef} type="file" className="hidden" onChange={(e) => void onFile(e.target.files?.[0])} />
+      <div className="min-h-0 space-y-2 overflow-y-auto pr-3">
+        <h1 className="mb-5 text-4xl font-light">Customise {titleOf(game, custom)}</h1>
+
+        <SectionTitle>Appearance</SectionTitle>
+        <ActionRow
+          navDefault
+          label="Display name"
+          value={custom.displayName || game.title}
+          onClick={() => setPrompt({ title: "Display name", initial: custom.displayName ?? game.title, apply: (v) => set({ displayName: v === game.title ? undefined : v }) })}
+        />
+        {imageRows("Cover artwork", "cover")}
+        {imageRows("Fullscreen background", "background")}
+        {imageRows("Transparent logo", "logo")}
+        <ActionRow label="Fill in missing artwork and details" hint="Looks the game up in the launcher's game database" disabled={busy} onClick={() => void autoFill()} />
+
+        <div className="pt-4">
+          <SectionTitle>Soundtrack</SectionTitle>
+        </div>
+        <div className="grid grid-cols-[1fr_auto_auto] gap-2" data-nav-row="">
+          <ActionRow
+            label="Background soundtrack"
+            hint="Use audio you own or are authorised to use"
+            value={track.src ? describe(track.src, track.label) : "Rubix ambience"}
+            onClick={() =>
+              setPrompt({ title: "Soundtrack address (MP3, WAV, OGG or FLAC)", initial: track.src.startsWith("file:") ? "" : track.src, placeholder: "https://", apply: (v) => setTrack({ src: v, label: undefined }) })
+            }
+          />
+          <NavButton className="rounded-lg bg-foreground/10 px-5 text-base focus:bg-foreground focus:text-background" onClick={() => pickFile(AUDIO_ACCEPT, (ref, name) => setTrack({ src: ref, label: name }), true)}>
+            Upload
+          </NavButton>
+          <NavButton
+            disabled={!track.src}
+            className="rounded-lg bg-foreground/10 px-5 text-base focus:bg-foreground focus:text-background"
+            onClick={() => {
+              stopPreview();
+              void deleteFile(track.src);
+              track.alternates.forEach((a) => void deleteFile(a.src));
+              set({ soundtrack: undefined });
+            }}
+          >
+            Reset
+          </NavButton>
+        </div>
+        <StepperRow label="Start position" display={`${track.start}s`} disabled={!track.src} onStep={(d) => setTrack({ start: Math.max(0, track.start + d * 5) })} />
+        <StepperRow label="Soundtrack volume" display={`${Math.round(track.volume * 100)}%`} disabled={!track.src} onStep={(d) => setTrack({ volume: Math.min(1, Math.max(0.1, +(track.volume + d * 0.1).toFixed(2))) })} />
+        <ToggleRow label="Loop" value={track.loop} disabled={!track.src} onChange={(v) => setTrack({ loop: v })} />
+        {track.alternates.map((a, i) => (
+          <ActionRow
+            key={a.src}
+            label={`Alternative track ${i + 1}`}
+            value={`${describe(a.src, a.label)} · remove`}
+            onClick={() => {
+              void deleteFile(a.src);
+              setTrack({ alternates: track.alternates.filter((x) => x !== a) });
+            }}
+          />
+        ))}
+        <div className="grid grid-cols-2 gap-2" data-nav-row="">
+          <ActionRow
+            label="Add alternative from address"
+            disabled={!track.src}
+            onClick={() => setPrompt({ title: "Alternative track address", initial: "", placeholder: "https://", apply: (v) => v && setTrack({ alternates: [...track.alternates, { src: v }] }) })}
+          />
+          <ActionRow label="Upload alternative" disabled={!track.src} onClick={() => pickFile(AUDIO_ACCEPT, (ref, name) => setTrack({ alternates: [...track.alternates, { src: ref, label: name }] }), true)} />
+        </div>
+
+        <div className="pt-4">
+          <SectionTitle>Library</SectionTitle>
+        </div>
+        <ToggleRow label="Favourite" value={!!game.favorite} onChange={() => c.toggleFavorite(game)} />
+        <ToggleRow label="Show on home" value={!custom.hidden} onChange={(v) => set({ hidden: !v })} />
+        <ToggleRow label="Pin to the front of home" value={!!custom.pinned} onChange={(v) => set({ pinned: v })} />
+        {exeGame && window.rubix?.console ? (
+          <ActionRow label="Launch arguments" value={custom.launchArgs || "None"} onClick={() => setPrompt({ title: "Launch arguments", initial: custom.launchArgs ?? "", placeholder: "-windowed -novid", apply: (v) => set({ launchArgs: v }) })} />
+        ) : (
+          <Unavailable>
+            Launch arguments work for games started from a local .exe in the Rubix desktop app. This game is started
+            by its own launcher{window.rubix?.console ? "" : " or you are in the browser"}.
+          </Unavailable>
+        )}
+      </div>
+
+      <aside className="flex min-h-0 flex-col">
+        <SectionTitle>Live preview</SectionTitle>
+        <div className="relative aspect-video overflow-hidden rounded-xl bg-foreground/10">
+          <Art sources={art.background} alt="" eager className="h-full w-full object-cover" />
+          <div className="absolute inset-0 bg-gradient-to-t from-background via-transparent to-transparent" />
+          <div className="absolute bottom-3 left-4 right-4">
+            <Art sources={art.logo} alt="" eager className="max-h-14 max-w-[60%] object-contain object-left">
+              <p className="truncate text-2xl font-light">{titleOf(game, custom)}</p>
+            </Art>
+          </div>
+        </div>
+        <div className="mt-4 flex items-center gap-4">
+          <span className="h-28 w-28 shrink-0 overflow-hidden rounded-xl bg-foreground/10">
+            <Art sources={art.cover} alt="" eager className="h-full w-full object-cover" />
+          </span>
+          <NavButton
+            disabled={!track.src}
+            onClick={() => void preview()}
+            className={cn("flex flex-1 items-center justify-center gap-2 rounded-full bg-foreground/15 py-4 text-lg focus:bg-foreground focus:text-background")}
+          >
+            {previewing ? <Pause className="h-5 w-5" /> : <Play className="h-5 w-5" />}
+            {previewing ? "Stop preview" : "Preview soundtrack"}
+          </NavButton>
+        </div>
+        <p className="mt-4 text-sm text-foreground/55">
+          Changes save as you make them. Uploads open your computer's file picker.
+        </p>
+      </aside>
+
+      {prompt && (
+        <TextPrompt
+          title={prompt.title}
+          initial={prompt.initial}
+          placeholder={prompt.placeholder}
+          onClose={() => setPrompt(null)}
+          onSubmit={(v) => {
+            prompt.apply(v);
+            setPrompt(null);
+          }}
+        />
+      )}
+    </FocusScope>
+  );
+};

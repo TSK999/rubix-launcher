@@ -32,9 +32,11 @@ export const playSfx = (name: Sfx) => {
   const s = getSettings();
   if (!s.sfxEnabled || s.sfxVolume <= 0) return;
   const c = audioCtx();
-  if (!c || c.state !== "running") {
-    void c?.resume().catch(() => {});
-    if (!c || c.state !== "running") return;
+  if (!c) return;
+  if (c.state !== "running") {
+    // Not unlocked yet — wake it for next time and skip this one.
+    void c.resume().catch(() => {});
+    return;
   }
   const v = s.sfxVolume * 0.22;
   const t = c.currentTime;
@@ -82,7 +84,7 @@ class AmbientTrack implements Track {
     if (!c) throw new Error("Audio is not supported here");
     if (c.state !== "running") {
       await c.resume().catch(() => {});
-      if (c.state !== "running") throw notAllowed();
+      if ((c.state as AudioContextState) !== "running") throw notAllowed();
     }
     const out = c.createGain();
     out.gain.value = 0;

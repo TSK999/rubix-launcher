@@ -29,7 +29,14 @@ export const FocusScope = ({
     const scopeId = pushScope(ref.current!, () => backRef.current?.());
     setId(scopeId);
     let raf = 0;
-    if (autoFocus) raf = requestAnimationFrame(() => focusFirst(scopeId));
+    // Skip when the user already moved inside this scope before the first frame.
+    if (autoFocus) {
+      focusFirst(scopeId);
+      // Content that renders a frame later (async data) still gets focus.
+      raf = requestAnimationFrame(() => {
+        if (!ref.current?.contains(document.activeElement)) focusFirst(scopeId);
+      });
+    }
     return () => {
       cancelAnimationFrame(raf);
       popScope(scopeId);
@@ -117,7 +124,7 @@ export const Hints = ({ items, className }: { items: { action: Action; label: st
 
 /** Shared focus look: a bright ring, like a console cursor. */
 export const focusRing =
-  "outline-none transition-[box-shadow,transform,background-color,opacity] duration-150 focus:shadow-[0_0_0_0.2rem_hsl(var(--foreground)),0_0_2rem_hsl(var(--primary)/0.55)]";
+  "outline-none transition-[box-shadow,transform,background-color,color,opacity] duration-150 focus:shadow-[0_0_0_0.2rem_hsl(var(--foreground)),0_0_2rem_hsl(var(--primary)/0.55)]";
 
 type BtnProps = React.ButtonHTMLAttributes<HTMLButtonElement> & { navDefault?: boolean };
 

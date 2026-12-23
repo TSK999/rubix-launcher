@@ -31,6 +31,9 @@ import ClipsFeed from "./pages/ClipsFeed.tsx";
 import Passport from "./pages/Passport.tsx";
 import ModManager from "./pages/KspMods.tsx";
 import MinecraftManager from "./pages/MinecraftManager.tsx";
+import { lazy, Suspense } from "react";
+
+const ConsolePage = lazy(() => import("./pages/Console.tsx"));
 import { MinecraftErrorBoundary } from "./components/MinecraftErrorBoundary";
 import { UploadDock } from "./components/clips/UploadDock";
 import { RequireRubixAuth } from "./components/RequireRubixAuth";
@@ -74,6 +77,16 @@ const App = () => (
                   <LinkSteamPrompt />
                   <Index />
                 </>
+              </RequireRubixAuth>
+            }
+          />
+          <Route
+            path="/console"
+            element={
+              <RequireRubixAuth>
+                <Suspense fallback={<div className="fixed inset-0 bg-background" />}>
+                  <ConsolePage />
+                </Suspense>
               </RequireRubixAuth>
             }
           />

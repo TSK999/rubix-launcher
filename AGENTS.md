@@ -3,3 +3,5 @@
 - Rubix Player backend objects use the `player_` prefix and require `player_session_allowed()` in RLS; why: a revoked Player device session must lose all Player access.
 - Rubix Connect realtime topics are exactly `connect:user:<auth uid>`, guarded by restrictive policies; why: no other policy may grant cross-account Connect access.
 - `docs/rubix-player/` keeps the reviewed Player SQL as applied; why: audit trail for the externally prepared package.
+- Console Mode lives in `src/console/` (route `/console`) as a presentation layer over the same library (`rubix-launcher-games` in localStorage), auth and `src/lib/launch-game.ts` that Desktop Mode uses; why: one library and one launch path, never a second game database.
+- Console native features go through named IPC methods in `electron/console.cjs` (`window.rubix.console`), each validating its input; why: the renderer must never get generic command execution.

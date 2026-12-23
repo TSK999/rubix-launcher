@@ -106,7 +106,10 @@ export const ConsoleProvider = ({ children }: { children: ReactNode }) => {
   const personalPlaying = !!spotify.track?.is_playing;
   useEffect(() => manager.setSuppressed("personal", personalPlaying), [manager, personalPlaying]);
   // Browsers refuse audio before the first interaction; retry as soon as there is one.
-  useEffect(() => onAnyInput(() => manager.unlock()), [manager]);
+  useEffect(() => {
+    const off = onAnyInput(() => manager.unlock());
+    return () => void off();
+  }, [manager]);
   useEffect(() => {
     if (music.error) toast.error("Soundtrack unavailable", { description: music.error });
   }, [music.error]);

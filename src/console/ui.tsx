@@ -239,7 +239,7 @@ const KeyboardBody = ({
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.target === inputRef.current || e.ctrlKey || e.metaKey || e.altKey) return;
-      const printable = e.key.length === 1 && e.key !== " ";
+      const printable = e.key.length === 1;
       if (!printable && e.key !== "Backspace") return;
       e.preventDefault();
       e.stopImmediatePropagation();

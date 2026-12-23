@@ -24,6 +24,10 @@ export const pickTarget = (from: Box, candidates: Box[], dir: Dir): number => {
     const ahead =
       dir === "right" ? cc.x - fc.x : dir === "left" ? fc.x - cc.x : dir === "down" ? cc.y - fc.y : fc.y - cc.y;
     if (ahead <= 1) return;
+    // It must lie wholly past our centre line — a wide row we sit inside is not "to the left".
+    const past =
+      dir === "right" ? c.left >= fc.x : dir === "left" ? c.right <= fc.x : dir === "down" ? c.top >= fc.y : c.bottom <= fc.y;
+    if (!past) return;
     // Distance between the facing edges, never negative.
     const gap = Math.max(
       0,
@@ -127,16 +131,28 @@ export const move = (dir: Dir): boolean => {
   }
   const row = active.closest<HTMLElement>("[data-nav-row]");
   const horizontal = dir === "left" || dir === "right";
-  // Inside a row, left/right never leaves it; up/down always does.
-  let pool = items.filter((i) => i !== active);
-  if (row) pool = pool.filter((i) => (i.closest("[data-nav-row]") === row) === horizontal);
-  const idx = pickTarget(active.getBoundingClientRect(), pool.map((p) => p.getBoundingClientRect()), dir);
+  // Inside a row, left/right stays in it until its edge; up/down always leaves it.
+  const others = items.filter((i) => i !== active);
+  const from = active.getBoundingClientRect();
+  const pick = (list: HTMLElement[]) => pickTarget(from, list.map((p) => p.getBoundingClientRect()), dir);
+  let pool = row ? others.filter((i) => (i.closest("[data-nav-row]") === row) === horizontal) : others;
+  let idx = pick(pool);
+  if (idx === -1 && row && horizontal) {
+    pool = others.filter((i) => i.closest("[data-nav-row]") !== row);
+    idx = pick(pool);
+  }
   if (idx === -1) return false;
   let target = pool[idx];
   const targetRow = target.closest<HTMLElement>("[data-nav-row]");
   if (targetRow && targetRow !== row) {
     const remembered = rowMemory.get(targetRow);
     if (remembered && remembered.isConnected && navigable(remembered)) target = remembered;
+  }
+  // Entering a list such as the settings categories lands on its current item, not the nearest one.
+  const group = target.closest<HTMLElement>("[data-nav-group]");
+  if (group && group !== active.closest("[data-nav-group]")) {
+    const currentItem = group.querySelector<HTMLElement>('[data-nav][aria-current="true"]');
+    if (currentItem && navigable(currentItem)) target = currentItem;
   }
   focusEl(target);
   playSfx("move");
@@ -163,7 +179,9 @@ export const fire = (action: Action) => {
   inputListeners.forEach((l) => l());
   if (action === "confirm") {
     const el = document.activeElement as HTMLElement | null;
-    if (el && el !== document.body) {
+    const scope = scopes[scopes.length - 1];
+    // Never press something sitting underneath the active overlay.
+    if (el && el !== document.body && (!scope || scope.el.contains(el))) {
       playSfx("confirm");
       el.click();
     }
