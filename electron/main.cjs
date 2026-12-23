@@ -102,6 +102,8 @@ autoUpdater.on("update-downloaded", (info) => {
   sendUpdateStatus("downloaded", payload);
 });
 
+const consoleNative = require("./console.cjs")(() => mainWindow);
+
 function createWindow() {
   // Resolve preload via app path so it works the same inside asar and unpacked.
   const preloadPath = path.join(app.getAppPath(), "electron", "preload.cjs");
@@ -1110,6 +1112,7 @@ function registerShortcuts(map) {
       log.warn("Error registering accelerator", action, accel, err);
     }
   }
+  consoleNative.reapplyShortcuts();
   return results;
 }
 

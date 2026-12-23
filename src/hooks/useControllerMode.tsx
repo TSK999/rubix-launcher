@@ -202,6 +202,11 @@ export const ControllerModeProvider = ({ children }: { children: ReactNode }) =>
 
     let raf = 0;
     const loop = () => {
+      // Console Mode runs its own controller navigation — stay out of its way.
+      if (document.body.dataset.consoleMode === "1") {
+        raf = requestAnimationFrame(loop);
+        return;
+      }
       const now = performance.now();
       const pads = navigator.getGamepads?.() ?? [];
       for (const pad of pads) {

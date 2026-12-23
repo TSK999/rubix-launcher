@@ -75,6 +75,28 @@ contextBridge.exposeInMainWorld("rubix", {
       return () => ipcRenderer.removeListener("updater:status", handler);
     },
   },
+  console: {
+    windowState: () => ipcRenderer.invoke("console:window-state"),
+    setFullscreen: (value) => ipcRenderer.invoke("console:set-fullscreen", value),
+    minimize: () => ipcRenderer.invoke("console:minimize"),
+    restore: () => ipcRenderer.invoke("console:restore"),
+    getStartup: () => ipcRenderer.invoke("console:get-startup"),
+    setStartup: (value) => ipcRenderer.invoke("console:set-startup", value),
+    power: (action) => ipcRenderer.invoke("console:power", action),
+    getVolume: () => ipcRenderer.invoke("console:volume-get"),
+    setVolume: (value) => ipcRenderer.invoke("console:volume-set", value),
+    storage: () => ipcRenderer.invoke("console:storage"),
+    systemInfo: () => ipcRenderer.invoke("console:system-info"),
+    steamInstalled: () => ipcRenderer.invoke("console:steam-installed"),
+    gameRunning: (payload) => ipcRenderer.invoke("console:game-running", payload),
+    launchWithArgs: (payload) => ipcRenderer.invoke("console:launch-with-args", payload),
+    setOverlayShortcut: (accel) => ipcRenderer.invoke("console:set-overlay-shortcut", accel),
+    onOverlayShortcut: (cb) => {
+      const handler = () => cb();
+      ipcRenderer.on("console:overlay-shortcut", handler);
+      return () => ipcRenderer.removeListener("console:overlay-shortcut", handler);
+    },
+  },
   mods: {
     pickFolder: (gameKey, title, mode) =>
       ipcRenderer.invoke("mods:pick-folder", { gameKey, title, mode }),

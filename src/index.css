@@ -792,3 +792,49 @@ All colors MUST be HSL.
     .presence-feed-in { animation: none !important; }
   }
 }
+
+/* Console Mode */
+@layer utilities {
+  @keyframes console-fade-in {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+  @keyframes console-rise {
+    from { transform: translateY(100%); }
+    to { transform: translateY(0); }
+  }
+  @keyframes console-drift {
+    from { transform: scale(1.04) translate3d(0, 0, 0); }
+    to { transform: scale(1.1) translate3d(-1%, -1%, 0); }
+  }
+  @keyframes console-logo {
+    0% { opacity: 0; transform: scale(0.82) rotate(-8deg); }
+    35% { opacity: 1; transform: scale(1) rotate(0deg); }
+    80% { opacity: 1; transform: scale(1.04); }
+    100% { opacity: 0; transform: scale(1.12); }
+  }
+  .console-fade-in { animation: console-fade-in 0.6s ease-out both; }
+  .console-fade-in-fast { animation: console-fade-in 0.25s ease-out both; }
+  .console-rise { animation: console-rise 0.32s cubic-bezier(0.22, 1, 0.36, 1) both; }
+  .console-drift { animation: console-drift 40s ease-in-out infinite alternate; will-change: transform; }
+  .console-logo { animation: console-logo 2.2s ease-in-out both; }
+  .console-paused .console-drift { animation-play-state: paused; }
+  .console-reduce *,
+  .console-reduce *::before,
+  .console-reduce *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+  .console-no-cursor,
+  .console-no-cursor * { cursor: none !important; }
+  @media (prefers-reduced-motion: reduce) {
+    .console-root *,
+    .console-root *::before,
+    .console-root *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}

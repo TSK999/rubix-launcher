@@ -42,6 +42,7 @@ import { searchRawg } from "@/lib/rawg";
 import { applyTheme, clearTheme, importThemeFromFile, saveTheme } from "@/lib/theme-loader";
 import { THEME_FILE_EXT } from "@/lib/theme-schema";
 import { STORAGE_KEY, getGameSource, type Game, type GameSource } from "@/lib/game-types";
+import { launchLibraryGame } from "@/lib/launch-game";
 
 const RECENT_WINDOW_DAYS = 30;
 
@@ -230,22 +231,8 @@ const Index = () => {
     setGames((g) => g.map((x) => (x.id === id ? { ...x, favorite: !x.favorite } : x)));
   };
 
-  const prepareClipTarget = (g: Game) => {
-    try {
-      localStorage.setItem("rubix:active-clip-game", JSON.stringify(g));
-      void window.rubix?.clips?.setTarget?.({ title: g.title, path: g.path });
-    } catch {
-      /* keep launching even if clip targeting is unavailable */
-    }
-  };
-
-  const restartClipRecorderAfterLaunch = () => {
-    window.setTimeout(() => window.dispatchEvent(new CustomEvent("rubix:clips-start-background")), 8000);
-  };
-
   const launchGame = async (g: Game) => {
     setLaunchingGame(g);
-    prepareClipTarget(g);
     // Update stats first
     setGames((all) =>
       all.map((x) =>
@@ -254,98 +241,10 @@ const Index = () => {
           : x
       )
     );
-    // Passport: record launch + evaluate stamp eligibility (non-blocking)
-    try {
-      const { data: { user } } = await supabase.auth.getUser();
-      if (user) {
-        const { recordGameLaunch } = await import("@/lib/passport");
-        void recordGameLaunch(user.id, g);
-      }
-    } catch {
-      /* non-fatal */
-    }
-
-    // Epic Games — use dedicated launcher URI in desktop app
-    if (window.rubix?.isElectron && g.epicAppName && g.epicCatalogNamespace && g.epicCatalogItemId) {
-      const res = await window.rubix.epic.launch({
-        appName: g.epicAppName,
-        catalogNamespace: g.epicCatalogNamespace,
-        catalogItemId: g.epicCatalogItemId,
-      });
-      if (res.ok) {
-        restartClipRecorderAfterLaunch();
-        toast.success(`Launching ${g.title} via Epic`);
-      }
-      else toast.error(`Failed to launch ${g.title}`, { description: res.error });
-      return;
-    }
-
-    // EA app — launch via origin2:// URI
-    if (window.rubix?.isElectron && g.eaAppId) {
-      const res = await window.rubix.ea.launch({
-        appId: g.eaAppId,
-        contentId: g.eaContentId,
-      });
-      if (res.ok) {
-        restartClipRecorderAfterLaunch();
-        toast.success(`Launching ${g.title} via EA app`);
-      }
-      else toast.error(`Failed to launch ${g.title}`, { description: res.error });
-      return;
-    }
-
-    // Xbox app — launch via shell:AppsFolder
-    if (window.rubix?.isElectron && (g.xboxAppUserModelId || g.xboxPackageFamilyName)) {
-      const res = await window.rubix.xbox.launch({
-        appUserModelId: g.xboxAppUserModelId,
-        packageFamilyName: g.xboxPackageFamilyName,
-      });
-      if (res.ok) {
-        restartClipRecorderAfterLaunch();
-        toast.success(`Launching ${g.title} via Xbox`);
-      }
-      else toast.error(`Failed to launch ${g.title}`, { description: res.error });
-      return;
-    }
-
-    // Riot Client — launch selected product through RiotClientServices.exe
-    if (window.rubix?.isElectron && g.riotProductId) {
-      const res = await window.rubix.riot.launch({
-        productId: g.riotProductId,
-        patchline: g.riotPatchline,
-        clientPath: g.riotClientPath,
-      });
-      if (res.ok) {
-        restartClipRecorderAfterLaunch();
-        toast.success(`Launching ${g.title} via Riot`);
-      }
-      else toast.error(`Failed to launch ${g.title}`, { description: res.error });
-      return;
-    }
-
-    if (!g.path) {
-      toast(`No launch path set for ${g.title}`, {
-        description: "Edit the game to add a path or URL.",
-      });
-      return;
-    }
-    if (window.rubix?.isElectron) {
-      const res = await window.rubix.launchGame(g.path);
-      if (res.ok) {
-        restartClipRecorderAfterLaunch();
-        toast.success(`Launching ${g.title}`);
-      }
-      else toast.error(`Failed to launch ${g.title}`, { description: res.error });
-      return;
-    }
-    if (/^[a-z][a-z0-9+.-]*:\/\//i.test(g.path)) {
-      window.open(g.path, "_blank");
-      toast.success(`Opening ${g.title}`);
-    } else {
-      toast.error("Local files can only be launched in the desktop app", {
-        description: "Build the RUBIX desktop app to launch .exe files.",
-      });
-    }
+    const res = await launchLibraryGame(g);
+    if (res.kind === "success") toast.success(res.message);
+    else if (res.kind === "info") toast(res.message, { description: res.description });
+    else toast.error(res.message, { description: res.description });
   };
 
   const importFromEpic = (incoming: EpicImportGame[]) => {

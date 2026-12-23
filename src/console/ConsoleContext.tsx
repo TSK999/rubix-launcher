@@ -1,0 +1,291 @@
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useNavigate } from "react-router-dom";
+import { toast } from "sonner";
+import { useRubixAuth, type RubixProfile } from "@/hooks/useRubixAuth";
+import { useGamePlaytimes } from "@/hooks/useGamePlaytimes";
+import type { GamePlaytime } from "@/lib/passport";
+import type { Game } from "@/lib/game-types";
+import { launchLibraryGame } from "@/lib/launch-game";
+import { ThemeMusicManager, type MusicState, type TrackSource } from "./audio";
+import { createConsoleTrack, playSfx, preloadSoundtrack } from "./sfx";
+import { getCustomization, setCustomization, useCustomizations, type GameCustomization } from "./customization";
+import { canDetectRunning, statusOf, updateLibraryGame, useLibraryGames, useSpotify, useSteamInstalled, type GameStatus } from "./data";
+import { onAnyInput } from "./input";
+import { setPreferredInterface, useConsoleSettings } from "./settings";
+
+export type Section = "games" | "media" | "search" | "settings";
+export const SECTIONS: Section[] = ["games", "media", "search", "settings"];
+
+export type View =
+  | { type: "library" }
+  | { type: "details"; id: string }
+  | { type: "customize"; id: string };
+
+/** What the home carousel is pointing at. */
+export type HomeTile = "welcome" | "library" | string;
+
+type Ctx = {
+  userId?: string;
+  profile: RubixProfile | null;
+  games: Game[];
+  customs: Record<string, GameCustomization>;
+  playtimes: Map<string, GamePlaytime>;
+  status: (g: Game) => GameStatus;
+  runningId: string | null;
+  launching: Game | null;
+  launch: (g: Game) => void;
+  toggleFavorite: (g: Game) => void;
+  section: Section;
+  setSection: (s: Section) => void;
+  views: View[];
+  openView: (v: View) => void;
+  closeView: () => void;
+  goHome: () => void;
+  homeTile: HomeTile;
+  setHomeTile: (t: HomeTile) => void;
+  controlCentre: boolean;
+  setControlCentre: (open: boolean) => void;
+  music: MusicState;
+  /** Game whose theme should be playing; null means the Rubix ambience. */
+  themeGame: Game | null;
+  /** Temporarily silence themes, e.g. while previewing a soundtrack. */
+  holdMusic: (on: boolean) => void;
+  spotify: ReturnType<typeof useSpotify>;
+  exitToDesktop: () => void;
+  /** Rendering is wound down while a game has the screen. */
+  suspended: boolean;
+};
+
+const ConsoleContext = createContext<Ctx | null>(null);
+
+export const useConsole = () => {
+  const ctx = useContext(ConsoleContext);
+  if (!ctx) throw new Error("useConsole must be used within ConsoleProvider");
+  return ctx;
+};
+
+const AMBIENT: TrackSource = { id: "rubix-ambient", kind: "ambient", volume: 0.8 };
+
+/** Picks which of a game's tracks to play for this highlight. */
+const themeSourceFor = (g: Game, c: GameCustomization): TrackSource | null => {
+  const st = c.soundtrack;
+  if (!st?.src) return null;
+  const options = [st.src, ...st.alternates.map((a) => a.src)];
+  const src = options[Math.floor(Math.random() * options.length)];
+  return { id: `${g.id}:${src}`, kind: "url", src, start: src === st.src ? st.start : 0, volume: st.volume, loop: st.loop };
+};
+
+export const ConsoleProvider = ({ children }: { children: ReactNode }) => {
+  const navigate = useNavigate();
+  const { user, profile } = useRubixAuth();
+  const settings = useConsoleSettings();
+  const games = useLibraryGames();
+  const customs = useCustomizations();
+  const playtimes = useGamePlaytimes();
+  const steamInstalled = useSteamInstalled();
+  const spotify = useSpotify(user?.id);
+
+  const [section, setSectionState] = useState<Section>("games");
+  const [views, setViews] = useState<View[]>([]);
+  const [homeTile, setHomeTile] = useState<HomeTile>("welcome");
+  const [controlCentre, setControlCentreState] = useState(false);
+  const [runningId, setRunningId] = useState<string | null>(null);
+  const [launching, setLaunching] = useState<Game | null>(null);
+  const [suspended, setSuspended] = useState(false);
+
+  // ------------------------------------------------------------------ music
+  const musicRef = useRef<ThemeMusicManager>();
+  if (!musicRef.current) musicRef.current = new ThemeMusicManager(createConsoleTrack);
+  const manager = musicRef.current;
+  const music = useSyncExternalStore(manager.subscribe, manager.getState, manager.getState);
+
+  useEffect(() => () => manager.dispose(), [manager]);
+  useEffect(() => manager.setMasterVolume(settings.musicVolume), [manager, settings.musicVolume]);
+  useEffect(() => manager.setSuppressed("disabled", !settings.musicEnabled), [manager, settings.musicEnabled]);
+  // Personal music always wins over automatic game themes.
+  const personalPlaying = !!spotify.track?.is_playing;
+  useEffect(() => manager.setSuppressed("personal", personalPlaying), [manager, personalPlaying]);
+  // Browsers refuse audio before the first interaction; retry as soon as there is one.
+  useEffect(() => onAnyInput(() => manager.unlock()), [manager]);
+  useEffect(() => {
+    if (music.error) toast.error("Soundtrack unavailable", { description: music.error });
+  }, [music.error]);
+
+  const topView = views[views.length - 1];
+  const themeGame = useMemo(() => {
+    const id = topView && topView.type !== "library" ? topView.id : section === "games" && !topView ? homeTile : null;
+    return (id && games.find((g) => g.id === id)) || null;
+  }, [topView, section, homeTile, games]);
+
+  const themeKey = themeGame ? `${themeGame.id}|${JSON.stringify(customs[themeGame.id]?.soundtrack ?? null)}` : "ambient";
+  useEffect(() => {
+    const source = themeGame ? themeSourceFor(themeGame, getCustomization(themeGame.id)) : null;
+    manager.select(source ?? AMBIENT);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [manager, themeKey]);
+
+  // Warm up the neighbours of the highlighted tile.
+  useEffect(() => {
+    if (!themeGame) return;
+    const i = games.findIndex((g) => g.id === themeGame.id);
+    [games[i - 1], games[i + 1]].forEach((g) => g && void preloadSoundtrack(customs[g.id]?.soundtrack?.src));
+  }, [themeGame, games, customs]);
+
+  const holdMusic = useCallback((on: boolean) => manager.setSuppressed("hidden", on), [manager]);
+
+  // ------------------------------------------------------- launch + return
+  const launchedRef = useRef<{ id: string; at: number; seenRunning: boolean; blurred: boolean } | null>(null);
+
+  const finishSession = useCallback(() => {
+    launchedRef.current = null;
+    setRunningId(null);
+    setSuspended(false);
+    manager.setSuppressed("launch", false);
+  }, [manager]);
+
+  const launch = useCallback(
+    (g: Game) => {
+      playSfx("confirm");
+      setLaunching(g);
+      manager.setSuppressed("launch", true);
+      updateLibraryGame(g.id, (x) => ({ lastPlayedAt: Date.now(), playCount: (x.playCount ?? 0) + 1 }));
+      launchedRef.current = { id: g.id, at: Date.now(), seenRunning: false, blurred: false };
+      void launchLibraryGame(g, { args: getCustomization(g.id).launchArgs }).then((res) => {
+        if (res.ok) {
+          if (settings.minimizeOnLaunch) void window.rubix?.console?.minimize();
+          return;
+        }
+        setLaunching(null);
+        finishSession();
+        if (res.kind === "info") toast(res.message, { description: res.description });
+        else toast.error(res.message, { description: res.description });
+        playSfx("error");
+      });
+      window.setTimeout(() => setLaunching((cur) => (cur?.id === g.id ? null : cur)), 1800);
+    },
+    [manager, settings.minimizeOnLaunch, finishSession],
+  );
+
+  // Watch the launched game's process where the desktop app can see it.
+  useEffect(() => {
+    const poll = window.setInterval(async () => {
+      const session = launchedRef.current;
+      if (!session) return;
+      const game = games.find((g) => g.id === session.id);
+      if (!game || !canDetectRunning(game)) {
+        // Nothing to watch and the launcher never lost focus: assume the launch went nowhere.
+        if (!session.blurred && Date.now() - session.at > 30_000) finishSession();
+        return;
+      }
+      const res = await window.rubix!.console!.gameRunning({ steamAppId: game.steamAppId, exePath: game.path });
+      if (launchedRef.current !== session || !res.supported) return;
+      if (res.running) {
+        session.seenRunning = true;
+        setRunningId(game.id);
+        setSuspended(true);
+      } else if (session.seenRunning) {
+        // The game closed: bring Console Mode back.
+        void window.rubix?.console?.restore();
+        finishSession();
+      } else if (Date.now() - session.at > 180_000) {
+        finishSession();
+      }
+    }, 4000);
+    return () => window.clearInterval(poll);
+  }, [games, finishSession]);
+
+  // Without process detection, coming back to the launcher window ends the session.
+  useEffect(() => {
+    const onBlur = () => {
+      const s = launchedRef.current;
+      if (s) {
+        s.blurred = true;
+        setSuspended(true);
+      }
+    };
+    const onFocus = () => {
+      const s = launchedRef.current;
+      if (!s) return;
+      const game = games.find((g) => g.id === s.id);
+      if (game && canDetectRunning(game)) {
+        // Process detection decides; just resume drawing while the user is looking.
+        setSuspended(false);
+        return;
+      }
+      if (s.blurred || Date.now() - s.at > 20_000) finishSession();
+    };
+    window.addEventListener("blur", onBlur);
+    window.addEventListener("focus", onFocus);
+    return () => {
+      window.removeEventListener("blur", onBlur);
+      window.removeEventListener("focus", onFocus);
+    };
+  }, [games, finishSession]);
+
+  // --------------------------------------------------------------- navigation
+  const setSection = useCallback((s: Section) => {
+    setViews([]);
+    setSectionState(s);
+  }, []);
+  const openView = useCallback((v: View) => setViews((vs) => [...vs, v]), []);
+  const closeView = useCallback(() => setViews((vs) => vs.slice(0, -1)), []);
+  const goHome = useCallback(() => {
+    setViews([]);
+    setSectionState("games");
+    setControlCentreState(false);
+  }, []);
+  const setControlCentre = useCallback((open: boolean) => {
+    playSfx(open ? "open" : "close");
+    setControlCentreState(open);
+  }, []);
+
+  const exitToDesktop = useCallback(() => {
+    setPreferredInterface("desktop");
+    void window.rubix?.console?.setFullscreen(false);
+    if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
+    navigate("/");
+  }, [navigate]);
+
+  const toggleFavorite = useCallback((g: Game) => {
+    updateLibraryGame(g.id, { favorite: !g.favorite });
+    toast(g.favorite ? "Removed from favourites" : "Added to favourites");
+  }, []);
+
+  const status = useCallback((g: Game) => statusOf(g, steamInstalled, runningId), [steamInstalled, runningId]);
+
+  const value = useMemo<Ctx>(
+    () => ({
+      userId: user?.id,
+      profile,
+      games,
+      customs,
+      playtimes,
+      status,
+      runningId,
+      launching,
+      launch,
+      toggleFavorite,
+      section,
+      setSection,
+      views,
+      openView,
+      closeView,
+      goHome,
+      homeTile,
+      setHomeTile,
+      controlCentre,
+      setControlCentre,
+      music,
+      themeGame,
+      holdMusic,
+      spotify,
+      exitToDesktop,
+      suspended,
+    }),
+    [user?.id, profile, games, customs, playtimes, status, runningId, launching, launch, toggleFavorite, section, setSection, views, openView, closeView, goHome, homeTile, controlCentre, setControlCentre, music, themeGame, holdMusic, spotify, exitToDesktop, suspended],
+  );
+
+  return <ConsoleContext.Provider value={value}>{children}</ConsoleContext.Provider>;
+};
+
+export { setCustomization };

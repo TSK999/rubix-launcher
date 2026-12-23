@@ -84,6 +84,30 @@ declare global {
       isElectron: true;
       launchGame: (target: string) => Promise<{ ok: boolean; error?: string; method?: string }>;
       pickExecutable: () => Promise<string | null>;
+      /** Console Mode native integration (electron/console.cjs). Absent in older desktop builds. */
+      console?: {
+        windowState: () => Promise<{ ok: boolean; fullscreen?: boolean; minimized?: boolean; focused?: boolean }>;
+        setFullscreen: (value: boolean) => Promise<{ ok: boolean; fullscreen?: boolean }>;
+        minimize: () => Promise<{ ok: boolean }>;
+        restore: () => Promise<{ ok: boolean }>;
+        getStartup: () => Promise<{ ok: boolean; openAtLogin?: boolean; error?: string }>;
+        setStartup: (value: boolean) => Promise<{ ok: boolean; openAtLogin?: boolean; error?: string }>;
+        power: (action: "sleep" | "restart" | "shutdown") => Promise<{ ok: boolean; error?: string }>;
+        getVolume: () => Promise<{ ok: boolean; volume?: number; error?: string }>;
+        setVolume: (value: number) => Promise<{ ok: boolean; volume?: number; error?: string }>;
+        storage: () => Promise<{ ok: boolean; drives: Array<{ name: string; total: number; free: number }> }>;
+        systemInfo: () => Promise<{
+          ok: boolean; hostname: string; platform: string; cpu: string;
+          totalMem: number; freeMem: number; appVersion: string;
+        }>;
+        steamInstalled: () => Promise<{ ok: boolean; appIds?: number[]; error?: string }>;
+        gameRunning: (payload: { steamAppId?: number; exePath?: string }) => Promise<{
+          ok: boolean; supported: boolean; running: boolean;
+        }>;
+        launchWithArgs: (payload: { path: string; args: string }) => Promise<{ ok: boolean; error?: string }>;
+        setOverlayShortcut: (accel: string | null) => Promise<{ ok: boolean; accelerator?: string | null; error?: string }>;
+        onOverlayShortcut: (cb: () => void) => () => void;
+      };
       epic: {
         scanInstalled: () => Promise<{
           ok: boolean;
