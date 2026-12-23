@@ -48,6 +48,5 @@ jobs:
         with:
           name: Rubix-Console-Windows
           path: |
-            release/**/*.exe
-            dist/**/*.exe
+            installer-release/RUBIX-Launcher-Setup-*.exe
           if-no-files-found: error
