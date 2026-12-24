@@ -14,16 +14,45 @@ const audioCtx = (): AudioContext | null => {
 
 export type Sfx = "move" | "confirm" | "back" | "open" | "close" | "error" | "startup" | "tab" | "notification";
 
+// Every interface sound goes through one bus: a gentle low-pass takes the edge off, and a limiter keeps
+// overlapping cues (fast scrolling, startup chord) at one consistent level instead of clipping.
+let bus: { ctx: AudioContext; input: GainNode } | null = null;
+const sfxBus = (c: AudioContext): AudioNode => {
+  if (bus?.ctx === c) return bus.input;
+  const input = c.createGain();
+  if (!c.createDynamicsCompressor || !c.createBiquadFilter) {
+    input.connect(c.destination);
+  } else {
+    const soften = c.createBiquadFilter();
+    soften.type = "lowpass";
+    soften.frequency.value = 5200;
+    soften.Q.value = 0.5;
+    const limiter = c.createDynamicsCompressor();
+    limiter.threshold.value = -18;
+    limiter.knee.value = 10;
+    limiter.ratio.value = 8;
+    limiter.attack.value = 0.003;
+    limiter.release.value = 0.14;
+    input.connect(soften).connect(limiter).connect(c.destination);
+  }
+  bus = { ctx: c, input };
+  return input;
+};
+
+/** Low notes sound quieter than high ones at the same level; this evens the cues out. */
+export const loudnessGain = (freq: number) => Math.min(1.5, Math.max(0.7, Math.pow(660 / freq, 0.35)));
+
 const tone = (c: AudioContext, freq: number, at: number, dur: number, peak: number, type: OscillatorType = "sine", glideTo?: number) => {
   const osc = c.createOscillator();
   const gain = c.createGain();
+  const level = peak * loudnessGain(glideTo ? Math.sqrt(freq * glideTo) : freq);
   osc.type = type;
   osc.frequency.setValueAtTime(freq, at);
   if (glideTo) osc.frequency.exponentialRampToValueAtTime(glideTo, at + dur);
   gain.gain.setValueAtTime(0.0001, at);
-  gain.gain.exponentialRampToValueAtTime(peak, at + 0.012);
+  gain.gain.exponentialRampToValueAtTime(level, at + 0.012);
   gain.gain.exponentialRampToValueAtTime(0.0001, at + dur);
-  osc.connect(gain).connect(c.destination);
+  osc.connect(gain).connect(sfxBus(c));
   osc.start(at);
   osc.stop(at + dur + 0.05);
 };

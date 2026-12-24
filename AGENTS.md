@@ -5,3 +5,4 @@
 - `docs/rubix-player/` keeps the reviewed Player SQL as applied; why: audit trail for the externally prepared package.
 - Console Mode lives in `src/console/` (route `/console`) as a presentation layer over the same library (`rubix-launcher-games` in localStorage), auth and `src/lib/launch-game.ts` that Desktop Mode uses; why: one library and one launch path, never a second game database.
 - Console native features go through named IPC methods in `electron/console*.cjs` and `electron/player-connect.cjs` (`window.rubix.console`), validating inputs and restricting new handlers to the main window; why: the renderer must never get generic command execution.
+- Native game services sit behind `electron/native/index.cjs` (`{ available, request, on, stop }`); platform code such as `windows-service.cjs` + `RubixNative.cs` stays there and `src/console/native.ts` is the only renderer contract; why: the same interface must run on a future non-Windows shell.

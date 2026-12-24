@@ -93,8 +93,13 @@ declare global {
         sessions?: (games: { id: string; exePath?: string; steamAppId?: number }[]) => Promise<{ ok: boolean; error?: string; sessions: { id: string; running: boolean; supported: boolean; window: boolean; startedAt: number; lastSeenAt: number; memory?: number; cpuSeconds?: number }[] }>;
         resumeGame?: (payload: { exePath?: string }) => Promise<{ ok: boolean; error?: string }>;
         closeGame?: (payload: { exePath?: string }) => Promise<{ ok: boolean; error?: string }>;
-        controllerBattery?: () => Promise<{ ok: boolean; error?: string; controllers?: { index: number; wired: boolean; level: string }[] }>;
+        controllerBattery?: () => Promise<{ ok: boolean; error?: string; controllers?: { index: number; wired: boolean; level: string }[]; dualsense?: { percent: number; charging: boolean; bluetooth: boolean }[] }>;
         overlayMode?: (open: boolean) => Promise<{ ok: boolean }>;
+        gameStatus?: (payload: { exePath?: string }) => Promise<import("@/console/native").GameNativeStatus>;
+        pauseGame?: (payload: { exePath?: string }) => Promise<{ ok: boolean; error?: string }>;
+        unpauseGame?: (payload: { exePath?: string }) => Promise<{ ok: boolean; error?: string }>;
+        setGameVolume?: (payload: { exePath?: string; value: number }) => Promise<{ ok: boolean; error?: string }>;
+        homeWatch?: (on: boolean) => Promise<{ ok: boolean; error?: string; xbox?: boolean }>;
 
         windowState: () => Promise<{ ok: boolean; fullscreen?: boolean; minimized?: boolean; focused?: boolean }>;
         setFullscreen: (value: boolean) => Promise<{ ok: boolean; fullscreen?: boolean }>;

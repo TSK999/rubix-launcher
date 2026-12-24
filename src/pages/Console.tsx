@@ -190,6 +190,14 @@ const Shell = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [settings.overlayShortcut]);
 
+  // Xbox Guide / DualSense PS button, also while a game is in front (Windows desktop only).
+  useEffect(() => {
+    const native = window.rubix?.console;
+    if (!native?.homeWatch) return;
+    void native.homeWatch(true);
+    return () => { void native.homeWatch!(false); };
+  }, []);
+
   useGlobalAction("home", () => c.setControlCentre(!c.controlCentre));
 
   const nativeOverlay = c.controlCentre && !!c.sessions.data?.sessions?.some(s => s.running);

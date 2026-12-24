@@ -15,9 +15,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Softer interface error sounds, distinct tab and notification cues, movement throttling and an interface sound preview.
 - Additive Player-side integration package for authenticated local IPC and bounded album, artist, playlist and artwork browsing. This package must be applied and rebuilt separately; catalog controls are capability-gated.
 
+### Native integration (same version)
+- Native Windows service (`electron/native/`): one small helper program behind a platform seam, reached only through named, validated IPC for games in the scanned library.
+- Xbox Guide (XInput ordinal 100, undocumented by Microsoft) and DualSense PS button (HID reports over USB and Bluetooth) open the Control Centre while a game is in front; DualSense battery level is read from the same reports.
+- Pause / unpause a running game with `SuspendThread`. Refused when an anti-cheat service is running, when the game folder contains anti-cheat files, for system programs, or when Windows denies access. Games are always resumed before returning, closing, or when the Launcher exits or crashes.
+- Per-game volume through the Windows audio session mixer, and graphics card load and video memory from the Windows GPU performance counters.
+- Focus restoration retries with the standard Alt-tap unlock when Windows refuses foreground activation.
+- Interface sounds share one bus with a soft low-pass and limiter, and cue levels are evened out by pitch.
+- Player package applied to Rubix Player 0.5.1 and compiled; a TypeScript error in the prepared patch was fixed.
+
 ### Limitations
-- Windows native actions and physical controllers are not verified in this environment. Native Home-button interception, reliable gamepad input isolation, game suspension/pause, per-game volume and GPU/FPS telemetry are not implemented.
-- The Player-side package is prepared but not deployed or compiled here; current Player builds continue to use authenticated realtime playback controls.
+- Nothing native has run on Windows or with a physical controller yet. Frame rate is not reported: Windows has no supported per-game counter without extra tracing tools.
+- Controller input is only kept from a game while it is paused; games that cannot be paused may still react to the controller.
+- If Xbox Game Bar is set to open with the Guide button, Windows opens it too.
 
 ## [1.9.0] - 2026-12-24
 

@@ -103,7 +103,8 @@ autoUpdater.on("update-downloaded", (info) => {
 });
 
 const consoleNative = require("./console.cjs")(() => mainWindow);
-require("./console-sessions.cjs")(() => mainWindow);
+const nativeService = require("./native/index.cjs")();
+require("./console-sessions.cjs")(() => mainWindow, nativeService);
 require("./player-connect.cjs")(() => mainWindow);
 require("./khinsider.cjs")();
 
@@ -1564,6 +1565,7 @@ app.whenReady().then(() => {
 });
 
 app.on("will-quit", () => {
+  nativeService.stop();
   globalShortcut.unregisterAll();
 });
 

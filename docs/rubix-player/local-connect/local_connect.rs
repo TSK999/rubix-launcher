@@ -1,7 +1,7 @@
 //! Additive Tauri local IPC adapter. No playback engine lives here.
 use serde_json::{json, Value};
 use std::{fs, io::{BufRead, BufReader, Write}, net::{TcpListener, TcpStream, Shutdown}, path::PathBuf, sync::{Arc, Mutex, atomic::{AtomicU64, Ordering}}, time::Duration};
-use tauri::{Emitter, Manager};
+use tauri::Emitter;
 
 pub struct LocalConnect { clients: Arc<Mutex<Vec<TcpStream>>>, file: Mutex<Option<PathBuf>>, generation: Arc<AtomicU64>, }
 impl Default for LocalConnect { fn default() -> Self { Self { clients: Arc::new(Mutex::new(vec![])), file: Mutex::new(None), generation: Arc::new(AtomicU64::new(0)) } } }

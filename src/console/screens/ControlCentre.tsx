@@ -13,6 +13,7 @@ import { useUploads } from "@/lib/upload-manager";
 import { useConsole } from "../ConsoleContext";
 import { FocusScope, Hints, NavButton } from "../Focus";
 import { usePad } from "../input";
+import { formatVram, inputIsolation, pauseState, stepVolume, useGameNative } from "../native";
 import { ALL_SHORTCUTS, updateSettings, useConsoleSettings, type ShortcutId } from "../settings";
 import { artworkFor, timeAgo, titleOf, usePlayerHistory, useUpdater } from "../data";
 import { ActionRow, Art, InfoRow, StepperRow, ToggleRow, Unavailable } from "../ui";
@@ -57,6 +58,8 @@ export const ControlCentre = () => {
   const [confirmClose, setConfirmClose] = useState(false);
   const running = c.games.filter(g => c.sessions.data?.sessions?.some(s => s.id === g.id && s.running));
   const game = running.find(g => g.id === c.runningId) || running[0];
+  const gameNative = useGameNative(game, true);
+  const pause = pauseState(gameNative.status);
   const close = () => {
     c.setControlCentre(false);
     void native?.overlayMode?.(false);
@@ -92,8 +95,16 @@ export const ControlCentre = () => {
             toast.success(`Screenshot saved to ${game.title}`);
           })().catch((e: Error) => toast.error(e.message));
         }} />}
-        <InfoRow label="Game pause" value="Not requested — use the game's pause menu" />
-        <p className="text-xs text-foreground/60">Pause in-game first and use the keyboard here. Some games still receive controller input in the background.</p>
+        {gameNative.available && <>
+          {pause.action === "pause" && <ActionRow label="Pause game" hint="Freezes the game until you return. Online sessions may disconnect." onClick={() => void gameNative.pause().then(res => { if (!res.ok) toast.error(res.error || "Couldn't pause the game"); })} />}
+          {pause.action === "resume" && <ActionRow label="Unpause game" onClick={() => void gameNative.unpause()} />}
+          <InfoRow label="Game pause" value={pause.text} />
+          <InfoRow label="Controller input" value={inputIsolation(gameNative.status)} />
+          {gameNative.status?.volume !== undefined && <StepperRow label="Game volume" display={pct(gameNative.status.volume)} onStep={(d) => void gameNative.setVolume(stepVolume(gameNative.status!.volume!, d)).then(res => { if (!res.ok) toast.error(res.error || "Couldn't change the game volume"); })} />}
+          {gameNative.status?.gpu !== undefined && <InfoRow label="Graphics card load" value={`${Math.round(gameNative.status.gpu)}%`} />}
+          {gameNative.status?.vram !== undefined && <InfoRow label="Video memory" value={formatVram(gameNative.status.vram)} />}
+        </>}
+        {!gameNative.available && <InfoRow label="Game pause" value="Not available — use the game's pause menu" />}
         <ActionRow label={confirmClose ? 'Confirm close game' : 'Close game'} danger onClick={() => {
           if (!confirmClose) { setConfirmClose(true); return; }
           void native?.closeGame?.({ exePath: game.path }).then(res => { setConfirmClose(false); if (!res.ok) toast.error(res.error || 'Game refused to close'); else toast('Close requested — save any in-game prompts.'); });
@@ -229,7 +240,8 @@ export const ControlCentre = () => {
       <>
         <InfoRow label="Controller" value={pad.connected ? pad.name || "Connected" : "Not connected"} />
         {pad.connected && <InfoRow label="Layout" value={pad.kind === "playstation" ? "PlayStation" : "Xbox / generic"} />}
-        {battery.data?.controllers?.length ? battery.data.controllers.map(b => <InfoRow key={b.index} label={`XInput controller ${b.index + 1}`} value={b.wired ? 'Wired' : b.level} />) : <Unavailable>Battery information is unavailable for this controller. Native DualSense battery reporting is not supported.</Unavailable>}
+        {battery.data?.dualsense?.map((b, i) => <InfoRow key={`ds${i}`} label={`DualSense ${b.bluetooth ? '(Bluetooth)' : '(USB)'}`} value={`${b.percent}%${b.charging ? ' · charging' : ''}`} />)}
+        {battery.data?.dualsense?.length ? null : battery.data?.controllers?.length ? battery.data.controllers.map(b => <InfoRow key={b.index} label={`XInput controller ${b.index + 1}`} value={b.wired ? 'Wired' : b.level} />) : <Unavailable>Battery information is unavailable for this controller.</Unavailable>}
       </>
     ),
     profile: (

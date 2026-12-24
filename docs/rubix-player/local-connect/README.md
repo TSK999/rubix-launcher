@@ -27,7 +27,17 @@ Sessions are stored under Electron userData in `console-sessions.json`; running 
 
 The keyboard shortcut can reduce the existing Launcher window to a bottom-screen Control Centre. This is a window-based overlay, not an injected/exclusive-fullscreen overlay. It restores the original bounds, fullscreen state and topmost state when dismissed. CSS glass effects do not guarantee transparency through to the game. Windows may refuse foreground activation; Alt+Tab remains the fallback.
 
-**Not implemented:** native Xbox/DualSense Home-button interception, background gamepad-input suppression, safe game pause integration, per-game audio mixer, GPU/FPS telemetry and native DualSense battery. XInput battery reports wired/coarse levels when Windows exposes them. Games can still receive background controller input: pause in-game first and use the keyboard in this overlay. There is no universal safe suspension path for arbitrary library games, so suspension is intentionally absent.
+## Native Windows service (added 2026-12-25)
+
+`electron/native/index.cjs` is the platform seam; `windows-service.cjs` runs `RubixNative.cs` as a helper program and talks JSON lines to it. A prebuilt helper ships in `electron/native/bin/` (compiled from the same source, matched by hash); without it the Launcher compiles the source once with the C# compiler included in Windows PowerShell. The helper is copied to userData because it cannot run from inside the packaged archive.
+
+- Home button: `XInputGetStateEx` (ordinal 100 of `xinput1_4.dll`, not documented by Microsoft) for Xbox pads; raw HID input reports for DualSense and DualSense Edge (USB report 0x01, Bluetooth 0x31 or the short 0x01). Game Bar may also react to Guide.
+- Pause: `SuspendThread` on every thread, two passes, full rollback on any failure. Refused for anti-cheat processes, anti-cheat files near the executable, system programs and access-denied processes. Resumed on return, close, Launcher exit and helper stdin close.
+- Input isolation: only true while the game is paused; no user-mode Windows API hides a controller from another program.
+- Volume: `ISimpleAudioVolume` of the game's sessions on the default output device.
+- GPU: `GPU Engine` (3D engines) and `GPU Process Memory` performance counters. No frame rate.
+
+**Not implemented:** frame rate, input isolation for games that cannot be paused, injected or exclusive-fullscreen overlays.
 
 ## Verification status
 
@@ -42,3 +52,10 @@ The sandbox sign-in used for browser checks does not carry `session_id`, so the 
 - Signed-in browser checks passed for ambience settings, persistence, preserving automatic soundtrack controls, clean refusal of the sandbox's session-less Player sign-in, keyboard Control Centre navigation and no runtime/console errors.
 - Independent review found a Steam resume/Back regression. Launcher now falls back to launcher URI refocus and closes the Control Centre even when foreground activation fails.
 - No real Player device or game was used. No Windows/Tauri build, physical controller, live catalog transfer, audio listening or real KHInsider lookup was verified.
+
+## Actual verification (2026-12-25)
+
+- Player 0.5.1 with this package: `npm run check` passed (170 tests), `cargo test -p rubix-core` passed (72). The prepared patch had one TypeScript error (`receive` now returns the ACK), fixed here.
+- Player cross-compiled for Windows (x86_64-pc-windows-gnu, Rust 1.99.1) on Linux. The library crate type was reduced to `rlib` for that build only, because the GNU linker cannot export that many symbols from the unused `cdylib`. Tauri's own bundler crashed on Linux, so the installer was made with a plain NSIS script; it does not install WebView2 (present on Windows 11 and most Windows 10).
+- Launcher: 75 tests pass (65 earlier + 10 new). Helper compiled with Mono's C# 5 compiler and its request protocol exercised under Mono through the real `windows-service.cjs`. Installer made with @electron/packager and NSIS, without the electron-builder update feed.
+- Neither installer nor any Windows API call has been run on Windows. No controller, game, anti-cheat product or audio device was involved.

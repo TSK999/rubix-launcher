@@ -12,7 +12,8 @@ function windows(action, paths = []) {
     try { resolve(JSON.parse(stdout.trim())); } catch { resolve({ ok: false, error: 'Could not read Windows native information.' }); }
   }));
 }
-module.exports = function register(getWindow) {
+const noNative = { available: false, on() {}, request: async () => ({ ok: false, error: 'Requires Windows desktop.' }) };
+module.exports = function register(getWindow, native = noNative) {
   const handle = (name, handler) => ipcMain.handle(name, (e, ...args) => {
     const w = getWindow();
     if (!w || e.sender !== w.webContents) return { ok: false, error: 'Untrusted window.' };
@@ -50,9 +51,39 @@ module.exports = function register(getWindow) {
     if (!validPath(payload?.exePath) || !allowed.has(payload.exePath.toLowerCase())) return { ok: false, error: 'This game has no supported local executable. Use Alt+Tab.' };
     return windows(type, [payload.exePath]);
   };
-  handle('console:resume-game', (_e, p) => action('resume', p));
-  handle('console:close-game', (_e, p) => action('close', p));
-  handle('console:controller-battery', () => windows('battery'));
+  // Native game services: every request names a library executable seen in the last scan, nothing else.
+  const game = async (cmd, payload, extra) => {
+    if (!validPath(payload?.exePath) || !allowed.has(payload.exePath.toLowerCase())) return { ok: false, error: 'This game has no supported local executable.' };
+    return native.request(cmd, { ...extra, path: payload.exePath });
+  };
+  handle('console:resume-game', async (_e, p) => {
+    // The helper un-pauses first, then brings the game forward; the one-shot script stays as the fallback.
+    if (native.available) { const res = await game('focus', p); if (res.ok) return res; }
+    return action('resume', p);
+  });
+  handle('console:close-game', async (_e, p) => {
+    if (native.available) await game('unpause', p); // a frozen game cannot answer a close request
+    return action('close', p);
+  });
+  handle('console:controller-battery', async () => {
+    const [xinput, extra] = await Promise.all([windows('battery'), native.available ? native.request('battery') : null]);
+    return extra?.ok && Array.isArray(extra.dualsense) ? { ...xinput, ok: xinput.ok || extra.dualsense.length > 0, dualsense: extra.dualsense } : xinput;
+  });
+  handle('console:game-status', (_e, p) => game('status', p));
+  handle('console:pause-game', (_e, p) => game('pause', p));
+  handle('console:unpause-game', (_e, p) => game('unpause', p));
+  handle('console:game-volume', (_e, p) => typeof p?.value === 'number' && p.value >= 0 && p.value <= 1 ? game('volume', p, { value: Math.round(p.value * 100) / 100 }) : { ok: false, error: 'Invalid volume.' });
+  handle('console:home-watch', (_e, on) => typeof on === 'boolean' ? native.request('home', { on }) : { ok: false, error: 'Invalid value.' });
+  // Home / Guide / PS button pressed while another program is in front: bring Console Mode forward and open the Control Centre.
+  native.on(event => {
+    if (event.event !== 'home') return;
+    const w = getWindow();
+    if (!w || w.isDestroyed()) return;
+    if (w.isMinimized()) w.restore();
+    w.show(); w.focus();
+    try { void native.request('activate', { hwnd: w.getNativeWindowHandle().readBigUInt64LE(0).toString() }); } catch {}
+    w.webContents.send('console:overlay-shortcut');
+  });
   handle('console:overlay-mode', (_e, value) => {
     const w = getWindow();
     if (!w || w.isDestroyed() || typeof value !== 'boolean') return { ok: false };
