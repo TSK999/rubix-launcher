@@ -12,7 +12,7 @@ const audioCtx = (): AudioContext | null => {
   return ctx;
 };
 
-export type Sfx = "move" | "confirm" | "back" | "open" | "close" | "error" | "startup";
+export type Sfx = "move" | "confirm" | "back" | "open" | "close" | "error" | "startup" | "tab" | "notification";
 
 const tone = (c: AudioContext, freq: number, at: number, dur: number, peak: number, type: OscillatorType = "sine", glideTo?: number) => {
   const osc = c.createOscillator();
@@ -28,7 +28,9 @@ const tone = (c: AudioContext, freq: number, at: number, dur: number, peak: numb
   osc.stop(at + dur + 0.05);
 };
 
+let lastMove = 0;
 export const playSfx = (name: Sfx) => {
+  if (name === "move") { const now = performance.now(); if (now - lastMove < 65) return; lastMove = now; }
   const s = getSettings();
   if (!s.sfxEnabled || s.sfxVolume <= 0) return;
   const c = audioCtx();
@@ -58,7 +60,15 @@ export const playSfx = (name: Sfx) => {
       tone(c, 784, t, 0.14, v * 0.6, "sine", 392);
       break;
     case "error":
-      tone(c, 180, t, 0.16, v, "square");
+      tone(c, 246.94, t, 0.16, v * 0.6, "sine", 220);
+      tone(c, 293.66, t + 0.04, 0.12, v * 0.35, "sine");
+      break;
+    case "tab":
+      tone(c, 587.33, t, 0.1, v * 0.55, "sine", 783.99);
+      break;
+    case "notification":
+      tone(c, 659.25, t, 0.18, v * 0.65);
+      tone(c, 880, t + 0.09, 0.22, v * 0.5);
       break;
     case "startup":
       [261.63, 392, 523.25, 783.99].forEach((f, i) => tone(c, f, t + i * 0.16, 1.6 - i * 0.2, v * 1.2, "sine"));
@@ -75,6 +85,7 @@ const notAllowed = () => Object.assign(new Error("Audio is blocked until you pre
 
 /** Default Rubix ambience: a slow, generated pad. */
 class AmbientTrack implements Track {
+  constructor(private source: TrackSource) {}
   private nodes: AudioNode[] = [];
   private oscs: OscillatorNode[] = [];
   private out: GainNode | null = null;
@@ -99,7 +110,7 @@ class AmbientTrack implements Track {
     lfo.start();
     this.oscs.push(lfo);
     // D minor 9, spread over two octaves and slightly detuned.
-    [73.42, 110, 146.83, 174.61, 220, 329.63].forEach((f, i) => {
+    (this.source.ambientTheme === "aurora" ? [65.41, 98, 130.81, 164.81, 196, 293.66] : this.source.ambientTheme === "orbit" ? [82.41, 123.47, 164.81, 196, 246.94, 369.99] : [73.42, 110, 146.83, 174.61, 220, 329.63]).forEach((f, i) => {
       const o = c.createOscillator();
       const g = c.createGain();
       o.type = i % 2 ? "sine" : "triangle";
@@ -218,4 +229,4 @@ class FileTrack implements Track {
 }
 
 export const createConsoleTrack = (source: TrackSource): Track =>
-  source.kind === "ambient" ? new AmbientTrack() : new FileTrack(source);
+  source.kind === "ambient" ? new AmbientTrack(source) : new FileTrack(source);

@@ -61,6 +61,10 @@ export type ConsoleSettings = {
   musicVolume: number; // 0..1
   /** Find and play each game's theme automatically when no soundtrack was set by hand. */
   autoSoundtracks: boolean;
+  ambienceEnabled: boolean;
+  ambienceVolume: number;
+  ambienceTheme: "dusk" | "aurora" | "orbit" | "random" | "custom";
+  ambienceFile?: string;
   sfxEnabled: boolean;
   sfxVolume: number; // 0..1
   dynamicBackgrounds: boolean;
@@ -85,6 +89,9 @@ export const DEFAULT_SETTINGS: ConsoleSettings = {
   musicEnabled: true,
   musicVolume: 0.5,
   autoSoundtracks: true,
+  ambienceEnabled: true,
+  ambienceVolume: 0.35,
+  ambienceTheme: "dusk",
   sfxEnabled: true,
   sfxVolume: 0.5,
   dynamicBackgrounds: true,

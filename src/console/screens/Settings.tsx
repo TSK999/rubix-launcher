@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, useRef } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
@@ -11,6 +11,8 @@ import { ALL_SHORTCUTS, resetSettings, updateSettings, useConsoleSettings } from
 import { SOURCE_LABEL, formatBytes } from "../data";
 import { ostApi, rescanSoundtracks, useOstEntries, useOstProgress } from "../autoOst";
 import { ActionRow, InfoRow, StepperRow, ToggleRow, Unavailable } from "../ui";
+import { AUDIO_ACCEPT, canPlayAudio, storeFile } from "../customization";
+import { playSfx } from "../sfx";
 import { useSystemInfo } from "./WelcomeHub";
 
 const CATEGORIES = [
@@ -78,6 +80,24 @@ export const useSystemVolume = () => {
 };
 
 /** Global switch and rescan for automatically found game themes. */
+const AmbienceRows = () => {
+  const s = useConsoleSettings();
+  const file = useRef<HTMLInputElement>(null);
+  const themes = ["dusk", "aurora", "orbit", "random", "custom"] as const;
+  return <>
+    <ToggleRow label="Console ambience" value={s.ambienceEnabled} onChange={v => updateSettings({ ambienceEnabled: v })} />
+    <ActionRow label="Ambient theme" value={s.ambienceTheme} onClick={() => updateSettings({ ambienceTheme: themes[(themes.indexOf(s.ambienceTheme) + 1) % themes.length] })} />
+    <StepperRow label="Ambience volume" display={pct(s.ambienceVolume)} disabled={!s.ambienceEnabled} onStep={d => updateSettings({ ambienceVolume: step(s.ambienceVolume, d) })} />
+    <input ref={file} type="file" accept={AUDIO_ACCEPT} className="hidden" aria-label="Custom ambient music file" onChange={async e => {
+      const f = e.target.files?.[0]; e.target.value = ''; if (!f) return;
+      if (f.size > 50 * 1024 * 1024 || !canPlayAudio(f)) { toast.error('Choose a supported audio file under 50 MB.'); return; }
+      try { const src = await storeFile('console', 'ambience', f); updateSettings({ ambienceFile: src, ambienceTheme: 'custom', ambienceEnabled: true }); } catch { toast.error('Could not save the ambient file locally.'); }
+    }} />
+    <ActionRow label="Choose custom ambience" value={s.ambienceFile ? 'Local file saved' : 'Select audio file'} onClick={() => file.current?.click()} />
+    <InfoRow label="Ambient audio" value="Original synthesized pads · no downloads" />
+  </>;
+};
+
 const AutoSoundtrackRows = () => {
   const c = useConsole();
   const s = useConsoleSettings();
@@ -203,8 +223,10 @@ export const Settings = () => {
         <ToggleRow label="Game theme music" hint="Plays the highlighted game's soundtrack" value={s.musicEnabled} onChange={(v) => updateSettings({ musicEnabled: v })} />
         <StepperRow label="Music volume" display={pct(s.musicVolume)} disabled={!s.musicEnabled} onStep={(d) => updateSettings({ musicVolume: step(s.musicVolume, d) })} />
         <AutoSoundtrackRows />
+        <AmbienceRows />
         <ToggleRow label="Navigation sounds" value={s.sfxEnabled} onChange={(v) => updateSettings({ sfxEnabled: v })} />
         <StepperRow label="Navigation sound volume" display={pct(s.sfxVolume)} disabled={!s.sfxEnabled} onStep={(d) => updateSettings({ sfxVolume: step(s.sfxVolume, d) })} />
+        <ActionRow label="Preview interface sounds" onClick={() => { playSfx("notification"); }} />
         <SystemVolumeRow />
       </>
     ),

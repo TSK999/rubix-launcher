@@ -103,6 +103,8 @@ autoUpdater.on("update-downloaded", (info) => {
 });
 
 const consoleNative = require("./console.cjs")(() => mainWindow);
+require("./console-sessions.cjs")(() => mainWindow);
+require("./player-connect.cjs")(() => mainWindow);
 require("./khinsider.cjs")();
 
 function createWindow() {

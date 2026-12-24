@@ -13,6 +13,8 @@ import { getCustomization, setCustomization, useCustomizations, type GameCustomi
 import { canDetectRunning, statusOf, updateLibraryGame, useLibraryGames, useSpotify, useSteamInstalled, type GameStatus } from "./data";
 import { onAnyInput } from "./input";
 import { setPreferredInterface, useConsoleSettings } from "./settings";
+import { usePlayerConnect } from "./playerConnect";
+import { useGameSessions, resumeMethod } from "./sessions";
 
 export type Section = "games" | "media" | "search" | "settings";
 export const SECTIONS: Section[] = ["games", "media", "search", "settings"];
@@ -33,6 +35,9 @@ type Ctx = {
   playtimes: Map<string, GamePlaytime>;
   status: (g: Game) => GameStatus;
   runningId: string | null;
+  sessions: ReturnType<typeof useGameSessions>;
+  player: ReturnType<typeof usePlayerConnect>;
+  resume: (g: Game) => Promise<void>;
   launching: Game | null;
   launch: (g: Game) => void;
   toggleFavorite: (g: Game) => void;
@@ -65,7 +70,7 @@ export const useConsole = () => {
   return ctx;
 };
 
-const AMBIENT: TrackSource = { id: "rubix-ambient", kind: "ambient", volume: 0.8 };
+const AMBIENT_THEMES = ["dusk", "aurora", "orbit"] as const;
 
 /** Picks which of a game's tracks to play for this highlight. */
 const themeSourceFor = (g: Game, c: GameCustomization, autoUrl?: string): TrackSource | null => {
@@ -86,6 +91,8 @@ export const ConsoleProvider = ({ children }: { children: ReactNode }) => {
   const playtimes = useGamePlaytimes();
   const steamInstalled = useSteamInstalled();
   const spotify = useSpotify(user?.id);
+  const player = usePlayerConnect(user?.id);
+  const sessions = useGameSessions(games);
 
   const [section, setSectionState] = useState<Section>("games");
   const [views, setViews] = useState<View[]>([]);
@@ -103,9 +110,16 @@ export const ConsoleProvider = ({ children }: { children: ReactNode }) => {
 
   useEffect(() => () => manager.dispose(), [manager]);
   useEffect(() => manager.setMasterVolume(settings.musicVolume), [manager, settings.musicVolume]);
-  useEffect(() => manager.setSuppressed("disabled", !settings.musicEnabled), [manager, settings.musicEnabled]);
+  useEffect(() => manager.setAmbientVolume(settings.ambienceVolume), [manager, settings.ambienceVolume]);
+  const ambient = useMemo<TrackSource | null>(() => {
+    if (!settings.ambienceEnabled) return null;
+    if (settings.ambienceTheme === "custom") return settings.ambienceFile ? { id: `ambient:${settings.ambienceFile}`, kind: "url", channel: "ambient", src: settings.ambienceFile, loop: true } : null;
+    const theme = settings.ambienceTheme === "random" ? AMBIENT_THEMES[Math.floor(Math.random() * AMBIENT_THEMES.length)] : settings.ambienceTheme;
+    return { id: `rubix-ambient:${theme}`, kind: "ambient", ambientTheme: theme, volume: 0.8 };
+  }, [settings.ambienceEnabled, settings.ambienceTheme, settings.ambienceFile]);
+  useEffect(() => manager.setSuppressed("disabled", !settings.musicEnabled && !settings.ambienceEnabled), [manager, settings.musicEnabled, settings.ambienceEnabled]);
   // Personal music always wins over automatic game themes.
-  const personalPlaying = !!spotify.track?.is_playing;
+  const personalPlaying = !!spotify.track?.is_playing || player.playing;
   useEffect(() => manager.setSuppressed("personal", personalPlaying), [manager, personalPlaying]);
   // Browsers refuse audio before the first interaction; retry as soon as there is one.
   useEffect(() => {
@@ -129,10 +143,10 @@ export const ConsoleProvider = ({ children }: { children: ReactNode }) => {
   const themeAuto = themeGame ? autoUrlOf(themeGame.id) : undefined;
   const themeKey = themeGame ? `${themeGame.id}|${JSON.stringify(customs[themeGame.id]?.soundtrack ?? null)}|${themeAuto ?? ""}` : "ambient";
   useEffect(() => {
-    const source = themeGame ? themeSourceFor(themeGame, getCustomization(themeGame.id), themeAuto) : null;
-    manager.select(source ?? AMBIENT);
+    const source = themeGame && settings.musicEnabled ? themeSourceFor(themeGame, getCustomization(themeGame.id), themeAuto) : null;
+    manager.select(source ?? ambient);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [manager, themeKey]);
+  }, [manager, themeKey, ambient, settings.musicEnabled]);
 
   // Warm up the neighbours of the highlighted tile.
   useEffect(() => {
@@ -251,8 +265,23 @@ export const ConsoleProvider = ({ children }: { children: ReactNode }) => {
     };
   }, [games, finishSession]);
 
+  const resume = useCallback(async (g: Game) => {
+    setControlCentreState(false);
+    await window.rubix?.console?.overlayMode?.(false);
+    const method = resumeMethod(g, sessions.data?.sessions?.find(s => s.id === g.id)?.supported);
+    if (method === "launcher") {
+      const res = await launchLibraryGame(g);
+      if (!res.ok) toast.error("Could not return to the game", { description: res.description });
+      return;
+    }
+    const res = method === "native" ? await window.rubix?.console?.resumeGame?.({ exePath: g.path }) : null;
+    if (!res?.ok) { toast.error("Could not return to the game", { description: res?.error || "Use Alt+Tab to return to the game." }); return; }
+    void window.rubix?.console?.minimize();
+  }, [sessions.data]);
+
   // --------------------------------------------------------------- navigation
   const setSection = useCallback((s: Section) => {
+    playSfx("tab");
     setViews([]);
     setSectionState(s);
   }, []);
@@ -280,7 +309,7 @@ export const ConsoleProvider = ({ children }: { children: ReactNode }) => {
     toast(g.favorite ? "Removed from favourites" : "Added to favourites");
   }, []);
 
-  const status = useCallback((g: Game) => statusOf(g, steamInstalled, runningId), [steamInstalled, runningId]);
+  const status = useCallback((g: Game) => statusOf(g, steamInstalled, sessions.data?.sessions?.find(s => s.id === g.id && s.running)?.id || runningId), [steamInstalled, runningId, sessions.data]);
 
   const value = useMemo<Ctx>(
     () => ({
@@ -291,6 +320,9 @@ export const ConsoleProvider = ({ children }: { children: ReactNode }) => {
       playtimes,
       status,
       runningId,
+      sessions,
+      player,
+      resume,
       launching,
       launch,
       toggleFavorite,
@@ -311,7 +343,7 @@ export const ConsoleProvider = ({ children }: { children: ReactNode }) => {
       exitToDesktop,
       suspended,
     }),
-    [user?.id, profile, games, customs, playtimes, status, runningId, launching, launch, toggleFavorite, section, setSection, views, openView, closeView, goHome, homeTile, controlCentre, setControlCentre, music, themeGame, holdMusic, spotify, exitToDesktop, suspended],
+    [user?.id, profile, games, customs, playtimes, status, sessions, player, resume, runningId, launching, launch, toggleFavorite, section, setSection, views, openView, closeView, goHome, homeTile, controlCentre, setControlCentre, music, themeGame, holdMusic, spotify, exitToDesktop, suspended],
   );
 
   return <ConsoleContext.Provider value={value}>{children}</ConsoleContext.Provider>;

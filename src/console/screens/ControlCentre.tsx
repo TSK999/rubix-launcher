@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { PlayerControls } from "./PlayerControls";
 import { useNavigate } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -50,7 +52,15 @@ export const ControlCentre = () => {
   const { data: history } = usePlayerHistory(c.userId);
   const control = useSpotifyControls();
   const native = window.rubix?.console;
-  const close = () => c.setControlCentre(false);
+  const battery = useQuery({ queryKey: ['console', 'battery'], enabled: !!native?.controllerBattery, queryFn: () => native!.controllerBattery!(), refetchInterval: 30000 });
+  const [confirmClose, setConfirmClose] = useState(false);
+  const running = c.games.filter(g => c.sessions.data?.sessions?.some(s => s.id === g.id && s.running));
+  const game = running.find(g => g.id === c.runningId) || running[0];
+  const close = () => {
+    c.setControlCentre(false);
+    void native?.overlayMode?.(false);
+  };
+  const returnToGame = () => game ? void c.resume(game) : close();
   const track = c.spotify.track;
 
   const recent = [...c.games].filter((g) => g.lastPlayedAt).sort((a, b) => b.lastPlayedAt! - a.lastPlayedAt!).slice(0, 5);
@@ -65,10 +75,26 @@ export const ControlCentre = () => {
   const round = "grid h-12 w-12 place-items-center rounded-full bg-foreground/15 focus:bg-foreground focus:text-background";
 
   const panels: Record<ShortcutId, React.ReactNode> = {
-    home: <ActionRow label="Go to the home screen" onClick={c.goHome} />,
-    switcher: recent.length ? (
+    home: <>
+      {game && <ActionRow label={`Resume ${titleOf(game, c.customs[game.id] ?? {})}`} onClick={() => void c.resume(game)} />}
+      <ActionRow label="Go to the home screen" onClick={() => { close(); c.goHome(); }} />
+      {game && <>
+        <InfoRow label="Game memory" value={`${Math.round((c.sessions.data?.sessions.find(s => s.id === game.id)?.memory || 0) / 1048576)} MB`} />
+        {window.rubix?.screenshots && <ActionRow label="Take screenshot" onClick={() => {
+          void window.rubix!.screenshots.capture().then(shot => { if (!shot?.ok) toast.error('Could not capture screenshot'); else toast.success('Screenshot captured'); }).catch(() => toast.error('Could not capture screenshot'));
+        }} />}
+        <InfoRow label="Game pause" value="Not requested — use the game's pause menu" />
+        <p className="text-xs text-foreground/60">Pause in-game first and use the keyboard here. Some games still receive controller input in the background.</p>
+        <ActionRow label={confirmClose ? 'Confirm close game' : 'Close game'} danger onClick={() => {
+          if (!confirmClose) { setConfirmClose(true); return; }
+          void native?.closeGame?.({ exePath: game.path }).then(res => { setConfirmClose(false); if (!res.ok) toast.error(res.error || 'Game refused to close'); else toast('Close requested — save any in-game prompts.'); });
+        }} />
+        {confirmClose && <ActionRow label="Cancel close" onClick={() => setConfirmClose(false)} />}
+      </>}
+    </>,
+    switcher: (running.length || recent.length) ? (
       <div className="flex gap-3" data-nav-row="">
-        {recent.map((g) => {
+        {[...running, ...recent.filter(g => !running.some(r => r.id === g.id))].map((g) => {
           const title = titleOf(g, c.customs[g.id] ?? {});
           return (
             <NavButton
@@ -76,7 +102,8 @@ export const ControlCentre = () => {
               aria-label={title}
               onClick={() => {
                 close();
-                c.launch(g);
+                if (running.some(r => r.id === g.id)) void c.resume(g);
+                else c.launch(g);
               }}
               className="w-32 text-left"
             >
@@ -85,7 +112,7 @@ export const ControlCentre = () => {
               </span>
               <span className="mt-1 block truncate text-sm">{title}</span>
               <span className={cn("block text-xs", c.runningId === g.id ? "text-primary" : "text-foreground/55")}>
-                {c.runningId === g.id ? "Running" : timeAgo(g.lastPlayedAt)}
+                {running.some(r => r.id === g.id) ? (c.sessions.data?.sessions.find(s => s.id === g.id)?.window ? "Quick Resume · Running" : "Running · use Alt+Tab") : timeAgo(g.lastPlayedAt)}
               </span>
             </NavButton>
           );
@@ -142,7 +169,7 @@ export const ControlCentre = () => {
         )}
       </>
     ),
-    music: track ? (
+    music: c.player.devices.length ? <PlayerControls /> : track ? (
       <div className="flex items-center gap-5">
         {track.album_art && <img src={track.album_art} alt="" className="h-28 w-28 rounded-lg object-cover" />}
         <div className="min-w-0 flex-1">
@@ -193,7 +220,7 @@ export const ControlCentre = () => {
       <>
         <InfoRow label="Controller" value={pad.connected ? pad.name || "Connected" : "Not connected"} />
         {pad.connected && <InfoRow label="Layout" value={pad.kind === "playstation" ? "PlayStation" : "Xbox / generic"} />}
-        <Unavailable>Battery level isn't reported for controllers by Windows to this app.</Unavailable>
+        {battery.data?.controllers?.length ? battery.data.controllers.map(b => <InfoRow key={b.index} label={`XInput controller ${b.index + 1}`} value={b.wired ? 'Wired' : b.level} />) : <Unavailable>Battery information is unavailable for this controller. Native DualSense battery reporting is not supported.</Unavailable>}
       </>
     ),
     profile: (
@@ -243,8 +270,8 @@ export const ControlCentre = () => {
 
   return (
     <div className="console-fade-in-fast fixed inset-0 z-50 flex flex-col justify-end bg-background/55">
-      <button type="button" aria-label="Close Control Centre" tabIndex={-1} className="flex-1" onClick={close} />
-      <FocusScope onBack={close} className="console-rise bg-background/85 px-[5vw] pb-8 pt-6 backdrop-blur-2xl">
+      <button type="button" aria-label="Close Control Centre" tabIndex={-1} className="flex-1" onClick={returnToGame} />
+      <FocusScope onBack={returnToGame} className="console-rise max-h-[95vh] overflow-y-auto bg-background/85 px-[5vw] pb-8 pt-6 backdrop-blur-2xl">
         <div className="mx-auto mb-6 min-h-[11rem] max-w-3xl space-y-2">
           <p className="text-sm uppercase tracking-[0.2em] text-foreground/55">{ALL_SHORTCUTS.find((x) => x.id === active)?.label}</p>
           {panels[active]}

@@ -4,6 +4,21 @@ All notable changes to RUBIX Launcher are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.9.1] - 2026-12-24
+
+### Added
+- Console Mode discovers authenticated online Rubix Player devices using the existing private Connect protocol, with acknowledged playback, queue, volume, shuffle and repeat controls.
+- Player music takes priority over game themes and ambience; stale or disconnected Player state is not treated as active playback indefinitely.
+- Persistent Windows game sessions, executable-path and Steam running detection, return-to-window controls and confirmed normal close requests. No process suspension or memory snapshots.
+- Optional compact, window-based Control Centre through the existing keyboard shortcut, plus existing screenshot capture and XInput battery reporting where available.
+- Three selectable original synthesized ambient themes, random selection, custom local audio and independent ambience volume through the existing 600 ms / 1.5 s soundtrack engine.
+- Softer interface error sounds, distinct tab and notification cues, movement throttling and an interface sound preview.
+- Additive Player-side integration package for authenticated local IPC and bounded album, artist, playlist and artwork browsing. This package must be applied and rebuilt separately; catalog controls are capability-gated.
+
+### Limitations
+- Windows native actions and physical controllers are not verified in this environment. Native Home-button interception, reliable gamepad input isolation, game suspension/pause, per-game volume and GPU/FPS telemetry are not implemented.
+- The Player-side package is prepared but not deployed or compiled here; current Player builds continue to use authenticated realtime playback controls.
+
 ## [1.9.0] - 2026-12-24
 
 ### Added

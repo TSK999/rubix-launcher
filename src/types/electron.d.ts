@@ -86,6 +86,16 @@ declare global {
       pickExecutable: () => Promise<string | null>;
       /** Console Mode native integration (electron/console.cjs). Absent in older desktop builds. */
       console?: {
+        playerLocalConnect?: (userId: string) => Promise<{ ok: boolean; deviceId?: string; error?: string }>;
+        playerLocalSend?: (command: unknown) => Promise<{ ok: boolean }>;
+        playerLocalDisconnect?: () => Promise<{ ok: boolean }>;
+        onPlayerLocalEvent?: (cb: (event: { type: string; payload?: unknown }) => void) => () => void;
+        sessions?: (games: { id: string; exePath?: string; steamAppId?: number }[]) => Promise<{ ok: boolean; error?: string; sessions: { id: string; running: boolean; supported: boolean; window: boolean; startedAt: number; lastSeenAt: number; memory?: number; cpuSeconds?: number }[] }>;
+        resumeGame?: (payload: { exePath?: string }) => Promise<{ ok: boolean; error?: string }>;
+        closeGame?: (payload: { exePath?: string }) => Promise<{ ok: boolean; error?: string }>;
+        controllerBattery?: () => Promise<{ ok: boolean; error?: string; controllers?: { index: number; wired: boolean; level: string }[] }>;
+        overlayMode?: (open: boolean) => Promise<{ ok: boolean }>;
+
         windowState: () => Promise<{ ok: boolean; fullscreen?: boolean; minimized?: boolean; focused?: boolean }>;
         setFullscreen: (value: boolean) => Promise<{ ok: boolean; fullscreen?: boolean }>;
         minimize: () => Promise<{ ok: boolean }>;

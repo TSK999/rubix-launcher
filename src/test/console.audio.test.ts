@@ -34,6 +34,28 @@ describe("console theme music", () => {
     vi.useRealTimers();
   });
 
+  it("uses independent ambience volume and crossfades to game themes", async () => {
+    music.setMasterVolume(0.9);
+    music.setAmbientVolume(0.2);
+    music.select({ id: "ambient", kind: "ambient" });
+    await vi.advanceTimersByTimeAsync(SELECT_DELAY_MS + CROSSFADE_MS + 50);
+    expect(created[0].volume).toBeCloseTo(0.2);
+    music.select(game("game"));
+    await vi.advanceTimersByTimeAsync(SELECT_DELAY_MS + CROSSFADE_MS + 50);
+    expect(created[0].stopped).toBe(true);
+    expect(created[1].volume).toBeCloseTo(0.9);
+  });
+
+  it("personal music also suppresses local custom ambience", async () => {
+    music.setSuppressed("personal", true);
+    music.select({ id: "local", kind: "url", channel: "ambient", src: "file:ambient" });
+    await vi.advanceTimersByTimeAsync(SELECT_DELAY_MS + CROSSFADE_MS);
+    expect(created).toHaveLength(0);
+    music.setSuppressed("personal", false);
+    await vi.advanceTimersByTimeAsync(CROSSFADE_MS + 50);
+    expect(created).toHaveLength(1);
+  });
+
   it("waits 600 ms after a game is highlighted before starting its theme", async () => {
     music.select(game("a"));
     await vi.advanceTimersByTimeAsync(SELECT_DELAY_MS - 1);

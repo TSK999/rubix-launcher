@@ -45,7 +45,7 @@ export const primaryLabel = (s: GameStatus) => (s === "running" ? "Resume" : s =
 
 /** Play, Resume or Install — whatever the game's state calls for. */
 export const usePrimaryAction = () => {
-  const { status, launch } = useConsole();
+  const { status, launch, resume } = useConsole();
   return (g: Game) => {
     if (status(g) === "not-installed" && g.steamAppId) {
       const uri = `steam://install/${g.steamAppId}`;
@@ -53,6 +53,7 @@ export const usePrimaryAction = () => {
       else window.open(uri, "_blank");
       return;
     }
+    if (status(g) === "running") { void resume(g); return; }
     launch(g);
   };
 };

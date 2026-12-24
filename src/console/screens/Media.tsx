@@ -9,6 +9,8 @@ import { NavButton } from "../Focus";
 import { timeAgo, usePlayerHistory } from "../data";
 import { SectionTitle, Unavailable, glass } from "../ui";
 
+import { PlayerControls } from "./PlayerControls";
+
 type Tile = "now" | "player" | "spotify";
 
 export const openSpotifyApp = () => {
@@ -114,6 +116,7 @@ export const Media = () => {
 
         {tile === "player" && (
           <div className="grid max-w-6xl grid-cols-2 gap-12">
+            <section className="col-span-2 max-w-3xl"><PlayerControls /></section>
             <section>
               <SectionTitle>Recently played</SectionTitle>
               {isError ? (

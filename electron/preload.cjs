@@ -76,6 +76,19 @@ contextBridge.exposeInMainWorld("rubix", {
     },
   },
   console: {
+    playerLocalConnect: (userId) => ipcRenderer.invoke("console:player-local-connect", userId),
+    playerLocalSend: (command) => ipcRenderer.invoke("console:player-local-send", command),
+    playerLocalDisconnect: () => ipcRenderer.invoke("console:player-local-disconnect"),
+    onPlayerLocalEvent: (cb) => {
+      const handler = (_e, data) => cb(data);
+      ipcRenderer.on("console:player-local-event", handler);
+      return () => ipcRenderer.removeListener("console:player-local-event", handler);
+    },
+    sessions: (games) => ipcRenderer.invoke("console:sessions", games),
+    resumeGame: (payload) => ipcRenderer.invoke("console:resume-game", payload),
+    closeGame: (payload) => ipcRenderer.invoke("console:close-game", payload),
+    controllerBattery: () => ipcRenderer.invoke("console:controller-battery"),
+    overlayMode: (open) => ipcRenderer.invoke("console:overlay-mode", open),
     windowState: () => ipcRenderer.invoke("console:window-state"),
     setFullscreen: (value) => ipcRenderer.invoke("console:set-fullscreen", value),
     minimize: () => ipcRenderer.invoke("console:minimize"),

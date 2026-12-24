@@ -12,6 +12,8 @@ export type TrackSource = {
   /** Identity of what should be playing — the same id never restarts. */
   id: string;
   kind: "url" | "ambient";
+  channel?: "ambient" | "theme";
+  ambientTheme?: "dusk" | "aurora" | "orbit";
   /** Stored reference or remote URL (kind "url"). */
   src?: string;
   start?: number;
@@ -45,6 +47,7 @@ export class ThemeMusicManager {
   private ticker: ReturnType<typeof setInterval> | null = null;
   private token = 0;
   private master = 1;
+  private ambientMaster = 1;
   private suppress = new Set<SuppressReason>();
   private listeners = new Set<() => void>();
   state: MusicState = { blocked: false, playingId: null, error: null };
@@ -77,6 +80,11 @@ export class ThemeMusicManager {
     this.pushVolumes();
   }
 
+  setAmbientVolume(v: number) {
+    this.ambientMaster = Math.max(0, Math.min(1, v));
+    this.pushVolumes();
+  }
+
   /** Personal music, a running game or the music setting silence themes without losing the selection. */
   setSuppressed(reason: SuppressReason, on: boolean) {
     const had = this.suppress.size > 0;
@@ -97,7 +105,7 @@ export class ThemeMusicManager {
 
   private apply() {
     const target = this.suppress.size > 0 ? null : this.wanted;
-    if (target && this.current && this.current.source.id === target.id) return;
+    if (target && this.current && this.current.source.id === target.id) { this.current.source = target; this.pushVolumes(); return; }
     const token = ++this.token; // anything still loading for an older selection is now stale
     if (this.current) this.retire(this.current);
     this.current = null;
@@ -149,7 +157,7 @@ export class ThemeMusicManager {
   }
 
   private volumeOf(live: Live) {
-    return live.gain * this.master * (live.source.volume ?? 1);
+    return live.gain * (live.source.channel === "ambient" || live.source.kind === "ambient" ? this.ambientMaster : this.master) * (live.source.volume ?? 1);
   }
 
   private pushVolumes() {

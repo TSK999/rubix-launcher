@@ -192,6 +192,12 @@ const Shell = () => {
 
   useGlobalAction("home", () => c.setControlCentre(!c.controlCentre));
 
+  const nativeOverlay = c.controlCentre && !!c.sessions.data?.sessions?.some(s => s.running);
+  useEffect(() => {
+    if (!nativeOverlay) return;
+    void window.rubix?.console?.overlayMode?.(true);
+    return () => { void window.rubix?.console?.overlayMode?.(false); };
+  }, [nativeOverlay]);
   const top = c.views[c.views.length - 1];
   const hideCursor = settings.hideCursor && pad.lastInput === "pad";
 
@@ -205,7 +211,7 @@ const Shell = () => {
       )}
     >
       {!c.suspended && <Backdrop />}
-      <FocusScope className={cn("relative flex h-full flex-col transition-opacity duration-200", top && "invisible")}>
+      <FocusScope className={cn("relative flex h-full flex-col transition-opacity duration-200", (top || c.controlCentre) && "invisible")}>
         <SectionSwitcher />
         <TopBar />
         <main className="relative min-h-0 flex-1">
@@ -215,7 +221,7 @@ const Shell = () => {
           {c.section === "settings" && <Settings />}
         </main>
       </FocusScope>
-      {c.views.map((v, i) => {
+      {!c.controlCentre && c.views.map((v, i) => {
         // Only the top view is drawn; the ones beneath keep their place in the stack.
         const hidden = i !== c.views.length - 1;
         return (

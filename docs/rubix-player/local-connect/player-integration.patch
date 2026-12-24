@@ -1,0 +1,191 @@
+diff --git a/src-tauri/src/lib.rs b/src-tauri/src/lib.rs
+index d478729..bd8865b 100644
+--- a/src-tauri/src/lib.rs
++++ b/src-tauri/src/lib.rs
+@@ -1,3 +1,4 @@
++mod local_connect;
+ mod desktop_library;
+ use desktop_library::*;
+ mod credentials;
+@@ -291,6 +292,7 @@ async fn discord_status(
+ #[cfg_attr(mobile, tauri::mobile_entry_point)]
+ pub fn run() {
+     tauri::Builder::default()
++        .manage(local_connect::LocalConnect::default())
+         .plugin(
+             tauri_plugin_window_state::Builder::default()
+                 .with_state_flags(
+@@ -408,6 +410,9 @@ pub fn run() {
+             }
+         })
+         .invoke_handler(tauri::generate_handler![
++            local_connect::local_connect_start,
++            local_connect::local_connect_publish,
++            local_connect::local_connect_stop,
+             credentials::account_storage,
+             library_sync,
+             library_status,
+@@ -438,6 +443,7 @@ pub fn run() {
+         .expect("Rubix Player could not start")
+         .run(|app, event| {
+             if matches!(event, tauri::RunEvent::Exit) {
++                if let Some(state) = app.try_state::<local_connect::LocalConnect>() { local_connect::local_connect_stop(state); }
+                 if let Some(state) = app.try_state::<Arc<Backend>>() {
+                     tauri::async_runtime::block_on(state.discord.shutdown());
+                 }
+diff --git a/src/services/rubix/connect.ts b/src/services/rubix/connect.ts
+index 0762f74..2f678d2 100644
+--- a/src/services/rubix/connect.ts
++++ b/src/services/rubix/connect.ts
+@@ -1,3 +1,5 @@
++import { launcherLibrary } from "./launcherLibrary";
++import { startLocalConnect, publishLocal } from "./localConnect";
+ import { create } from 'zustand';
+ import type { RealtimeChannel } from '@supabase/supabase-js';
+ import { usePlayback } from '../../stores/playback';
+@@ -154,9 +156,14 @@ class ConnectRuntime {
+         capabilities: capabilities() as Json,
+         last_seen_at: new Date().toISOString(),
+       };
+-      const { error } = await rubixClient()
+-        .from('player_devices')
+-        .upsert(record, { onConflict: 'user_id,device_id' });
++      const existing = await rubixClient().from('player_devices').select('device_id').eq('user_id', this.user).eq('device_id', this.device).maybeSingle();
++      if (existing.error) throw Error('Player device access could not be checked.');
++      let error = existing.data ? null : (await rubixClient().from('player_devices').insert(record)).error;
++      if (existing.data || error?.code === '23505') {
++        const { user_id: _user, device_id: _device, ...metadata } = record;
++        const result = await rubixClient().from('player_devices').update(metadata).eq('user_id', this.user).eq('device_id', this.device);
++        error = result.error;
++      }
+       if (error) {
+         useConnect.setState({
+           status: 'deployment-required',
+@@ -329,7 +336,7 @@ class ConnectRuntime {
+       .catch(() => {});
+     return result;
+   }
+-  private async receive(value: unknown) {
++  async receive(value: unknown, local = false) {
+     if (this.stopped) return;
+     let command: ConnectCommand;
+     try {
+@@ -344,6 +351,12 @@ class ConnectRuntime {
+         const authorized = await this.authorized(command.sourceDeviceId);
+         if (!authorized) throw Error('Device has been revoked.');
+         if (command.type === 'state_request') await this.publish(true, true);
++        else if (command.type === 'library_request') {
++          const payload = { version: 1, commandId: command.id, sourceDeviceId: this.device, targetDeviceId: command.sourceDeviceId, scope: command.payload.scope, data: await launcherLibrary(command.payload) };
++          if (new TextEncoder().encode(JSON.stringify(payload)).byteLength > 240000) throw Error('Library page is too large.');
++          if (local) await publishLocal('player_library', payload);
++          else await this.channel?.send({ type: 'broadcast', event: 'player_library', payload });
++        }
+         else if (command.type === 'handoff_prepare') {
+           const state = command.payload.state as ConnectState;
+           if (state.deviceId !== command.sourceDeviceId) throw Error('Handoff source mismatch.');
+@@ -401,8 +414,9 @@ class ConnectRuntime {
+         };
+       }
+     });
+-    if (!this.stopped)
++    if (!this.stopped && !local)
+       await this.channel?.send({ type: 'broadcast', event: 'player_ack', payload: ack });
++    return ack;
+   }
+   private async authorized(source: string) {
+     const { data, error } = await rubixClient()
+@@ -443,6 +457,7 @@ class ConnectRuntime {
+       session: state.playbackSessionId,
+       epoch: state.epoch,
+     });
++    await publishLocal("player_state", state);
+     if (full || queueFingerprint !== this.lastQueueFingerprint) {
+       this.lastQueueFingerprint = queueFingerprint;
+       await this.channel.send({ type: 'broadcast', event: 'player_state', payload: state });
+@@ -546,6 +561,7 @@ export async function revokeDevice(target: string) {
+ export function startRubixConnect() {
+   let disposed = false,
+     release: (() => void) | undefined,
++    releaseLocal: (() => void) | undefined,
+     currentUser: string | null = null,
+     version = 0;
+   let transition = Promise.resolve();
+@@ -560,6 +576,7 @@ export function startRubixConnect() {
+       .catch(() => {})
+       .then(async () => {
+         release?.();
++        await releaseLocal?.(); releaseLocal = undefined;
+         release = undefined;
+         await runtime?.stop();
+         runtime = null;
+@@ -571,6 +588,8 @@ export function startRubixConnect() {
+           if (disposed || stamp !== version) return;
+           runtime = new ConnectRuntime(session.user.id, session.access_token);
+           await runtime.start();
++          const active = runtime;
++          releaseLocal = await startLocalConnect(session.user.id, deviceIdentity(), value => active.receive(value, true));
+         };
+         if (platform() === 'web' && navigator.locks) {
+           void navigator.locks.request(
+@@ -609,6 +628,7 @@ export function startRubixConnect() {
+     off();
+     window.removeEventListener('rubix:server-link', relink);
+     release?.();
++    releaseLocal?.();
+     void runtime?.stop();
+     runtime = null;
+   };
+diff --git a/src/services/rubix/identity.ts b/src/services/rubix/identity.ts
+index 3d9facf..cd9ebae 100644
+--- a/src/services/rubix/identity.ts
++++ b/src/services/rubix/identity.ts
+@@ -13,7 +13,7 @@ export function deviceIdentity() {
+   return id;
+ }
+ export function capabilities(): Capability[] {
+-  const base: Capability[] = ['playback', 'seek', 'queue', 'shuffle', 'repeat', 'speed', 'handoff'];
++  const base: Capability[] = ['library', 'playback', 'seek', 'queue', 'shuffle', 'repeat', 'speed', 'handoff'];
+   if (platform() !== 'web' || mediaAdapter.processing !== false) base.push('volume', 'eq');
+   if (platform() !== 'ios' && mediaAdapter.processing !== false) base.push('reverb');
+   return base;
+diff --git a/src/services/rubix/protocol.ts b/src/services/rubix/protocol.ts
+index 95dbbe1..a6ce0fa 100644
+--- a/src/services/rubix/protocol.ts
++++ b/src/services/rubix/protocol.ts
+@@ -6,6 +6,7 @@ export const MAX_CONNECT_BYTES = 240000;
+ export const MAX_CONNECT_QUEUE = 2000;
+ export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+ export type Capability =
++  | 'library'
+   | 'playback'
+   | 'seek'
+   | 'volume'
+@@ -57,6 +58,7 @@ export interface ConnectState {
+   scrobbleStatus: 'pending' | 'submitted' | 'uncertain' | 'ineligible';
+ }
+ export type CommandType =
++  | 'library_request'
+   | 'play'
+   | 'pause'
+   | 'next'
+@@ -230,6 +232,7 @@ export function validPresence(v: unknown): v is DevicePresence {
+     v.capabilities.length <= 20 &&
+     v.capabilities.every((c) =>
+       [
++        'library',
+         'playback',
+         'seek',
+         'volume',
+@@ -279,6 +282,12 @@ export function validateCommand(value: unknown, target: string, now = Date.now()
+   const p = value.payload;
+   let valid = false;
+   switch (value.type) {
++    case 'library_request':
++      valid = only(p, ['scope', 'id', 'offset']) && ['albums','artists','playlists','album','artist','playlist','artwork'].includes(String(p.scope)) &&
++        (p.id === undefined || (text(p.id, 1024) && !/[:/?#\\]/.test(p.id as string))) &&
++        (p.offset === undefined || (number(p.offset, 0, 100000) && Number.isInteger(p.offset))) &&
++        (!['album','artist','playlist','artwork'].includes(String(p.scope)) || (typeof p.id === 'string' && p.id.length > 0));
++      break;
+     case 'play':
+     case 'pause':
+     case 'next':
