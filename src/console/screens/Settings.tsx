@@ -9,6 +9,7 @@ import { NavButton } from "../Focus";
 import { usePad } from "../input";
 import { ALL_SHORTCUTS, resetSettings, updateSettings, useConsoleSettings } from "../settings";
 import { SOURCE_LABEL, formatBytes } from "../data";
+import { ostApi, rescanSoundtracks, useOstEntries, useOstProgress } from "../autoOst";
 import { ActionRow, InfoRow, StepperRow, ToggleRow, Unavailable } from "../ui";
 import { useSystemInfo } from "./WelcomeHub";
 
@@ -74,6 +75,39 @@ export const useSystemVolume = () => {
     else toast.error("Couldn't change the system volume", { description: res.error });
   };
   return { available: !!native, volume: data ?? null, set };
+};
+
+/** Global switch and rescan for automatically found game themes. */
+const AutoSoundtrackRows = () => {
+  const c = useConsole();
+  const s = useConsoleSettings();
+  const ost = useOstEntries();
+  const scan = useOstProgress();
+  const available = !!ostApi();
+  const matched = c.games.filter((g) => ost[g.id]?.status === "matched").length;
+  const skip = (id: string) => !!c.customs[id]?.soundtrack?.src || c.customs[id]?.autoSoundtrack === false;
+  return (
+    <>
+      <ToggleRow
+        label="Automatic soundtracks"
+        hint="Finds each game's theme on KHInsider; soundtracks you set yourself are never replaced"
+        value={s.autoSoundtracks}
+        disabled={!s.musicEnabled}
+        onChange={(v) => updateSettings({ autoSoundtracks: v })}
+      />
+      <ActionRow
+        label="Rescan library"
+        hint="Forgets the automatic matches and looks every game up again"
+        value={scan.running ? `Scanning ${Math.min(scan.done + 1, scan.total)} of ${scan.total}` : `${matched} of ${c.games.length} games matched`}
+        disabled={!available || !s.autoSoundtracks || !s.musicEnabled || scan.running}
+        onClick={() => {
+          rescanSoundtracks(c.games, skip);
+          toast("Looking up soundtracks in the background");
+        }}
+      />
+      {!available && <Unavailable>Automatic soundtracks are looked up by the Rubix desktop app (1.9.0 or newer) and are not available in the browser.</Unavailable>}
+    </>
+  );
 };
 
 export const SystemVolumeRow = () => {
@@ -168,6 +202,7 @@ export const Settings = () => {
       <>
         <ToggleRow label="Game theme music" hint="Plays the highlighted game's soundtrack" value={s.musicEnabled} onChange={(v) => updateSettings({ musicEnabled: v })} />
         <StepperRow label="Music volume" display={pct(s.musicVolume)} disabled={!s.musicEnabled} onStep={(d) => updateSettings({ musicVolume: step(s.musicVolume, d) })} />
+        <AutoSoundtrackRows />
         <ToggleRow label="Navigation sounds" value={s.sfxEnabled} onChange={(v) => updateSettings({ sfxEnabled: v })} />
         <StepperRow label="Navigation sound volume" display={pct(s.sfxVolume)} disabled={!s.sfxEnabled} onStep={(d) => updateSettings({ sfxVolume: step(s.sfxVolume, d) })} />
         <SystemVolumeRow />

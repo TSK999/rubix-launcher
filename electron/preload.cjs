@@ -91,6 +91,9 @@ contextBridge.exposeInMainWorld("rubix", {
     gameRunning: (payload) => ipcRenderer.invoke("console:game-running", payload),
     launchWithArgs: (payload) => ipcRenderer.invoke("console:launch-with-args", payload),
     setOverlayShortcut: (accel) => ipcRenderer.invoke("console:set-overlay-shortcut", accel),
+    ostSearch: (query) => ipcRenderer.invoke("console:ost-search", query),
+    ostAlbum: (slug) => ipcRenderer.invoke("console:ost-album", slug),
+    ostTrack: (payload) => ipcRenderer.invoke("console:ost-track", payload),
     onOverlayShortcut: (cb) => {
       const handler = () => cb();
       ipcRenderer.on("console:overlay-shortcut", handler);

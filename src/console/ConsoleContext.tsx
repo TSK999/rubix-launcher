@@ -8,6 +8,7 @@ import type { Game } from "@/lib/game-types";
 import { launchLibraryGame } from "@/lib/launch-game";
 import { ThemeMusicManager, type MusicState, type TrackSource } from "./audio";
 import { createConsoleTrack, playSfx, preloadSoundtrack } from "./sfx";
+import { autoThemeOf, refreshTheme, syncSoundtracks, useOstEntries } from "./autoOst";
 import { getCustomization, setCustomization, useCustomizations, type GameCustomization } from "./customization";
 import { canDetectRunning, statusOf, updateLibraryGame, useLibraryGames, useSpotify, useSteamInstalled, type GameStatus } from "./data";
 import { onAnyInput } from "./input";
@@ -67,9 +68,10 @@ export const useConsole = () => {
 const AMBIENT: TrackSource = { id: "rubix-ambient", kind: "ambient", volume: 0.8 };
 
 /** Picks which of a game's tracks to play for this highlight. */
-const themeSourceFor = (g: Game, c: GameCustomization): TrackSource | null => {
+const themeSourceFor = (g: Game, c: GameCustomization, autoUrl?: string): TrackSource | null => {
   const st = c.soundtrack;
-  if (!st?.src) return null;
+  // A soundtrack set by hand always wins over the automatically found one.
+  if (!st?.src) return autoUrl ? { id: `${g.id}:${autoUrl}`, kind: "url", src: autoUrl, start: 0, volume: 0.8, loop: true } : null;
   const options = [st.src, ...st.alternates.map((a) => a.src)];
   const src = options[Math.floor(Math.random() * options.length)];
   return { id: `${g.id}:${src}`, kind: "url", src, start: src === st.src ? st.start : 0, volume: st.volume, loop: st.loop };
@@ -110,9 +112,13 @@ export const ConsoleProvider = ({ children }: { children: ReactNode }) => {
     const off = onAnyInput(() => manager.unlock());
     return () => void off();
   }, [manager]);
-  useEffect(() => {
-    if (music.error) toast.error("Soundtrack unavailable", { description: music.error });
-  }, [music.error]);
+  const ost = useOstEntries();
+  /** Address of the automatically found theme, when automatic soundtracks apply to this game. */
+  const autoUrlOf = useCallback(
+    (gameId: string) =>
+      settings.autoSoundtracks && customs[gameId]?.autoSoundtrack !== false ? autoThemeOf(gameId, ost)?.url : undefined,
+    [settings.autoSoundtracks, ost, customs],
+  );
 
   const topView = views[views.length - 1];
   const themeGame = useMemo(() => {
@@ -120,9 +126,10 @@ export const ConsoleProvider = ({ children }: { children: ReactNode }) => {
     return (id && games.find((g) => g.id === id)) || null;
   }, [topView, section, homeTile, games]);
 
-  const themeKey = themeGame ? `${themeGame.id}|${JSON.stringify(customs[themeGame.id]?.soundtrack ?? null)}` : "ambient";
+  const themeAuto = themeGame ? autoUrlOf(themeGame.id) : undefined;
+  const themeKey = themeGame ? `${themeGame.id}|${JSON.stringify(customs[themeGame.id]?.soundtrack ?? null)}|${themeAuto ?? ""}` : "ambient";
   useEffect(() => {
-    const source = themeGame ? themeSourceFor(themeGame, getCustomization(themeGame.id)) : null;
+    const source = themeGame ? themeSourceFor(themeGame, getCustomization(themeGame.id), themeAuto) : null;
     manager.select(source ?? AMBIENT);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [manager, themeKey]);
@@ -131,8 +138,27 @@ export const ConsoleProvider = ({ children }: { children: ReactNode }) => {
   useEffect(() => {
     if (!themeGame) return;
     const i = games.findIndex((g) => g.id === themeGame.id);
-    [games[i - 1], games[i + 1]].forEach((g) => g && void preloadSoundtrack(customs[g.id]?.soundtrack?.src));
-  }, [themeGame, games, customs]);
+    [games[i - 1], games[i + 1]].forEach((g) => g && void preloadSoundtrack(customs[g.id]?.soundtrack?.src || autoUrlOf(g.id)));
+  }, [themeGame, games, customs, autoUrlOf]);
+
+  // Look up themes in the background for every game without one, including games added later.
+  useEffect(() => {
+    if (!settings.autoSoundtracks) return;
+    syncSoundtracks(games, (id) => !!customs[id]?.soundtrack?.src || customs[id]?.autoSoundtrack === false);
+  }, [games, customs, settings.autoSoundtracks]);
+
+  const refreshedRef = useRef(new Set<string>());
+  useEffect(() => {
+    if (!music.error) return;
+    // An automatic theme's stream address may have gone stale: fetch a fresh one once, quietly.
+    if (themeGame && themeAuto && !getCustomization(themeGame.id).soundtrack?.src && !refreshedRef.current.has(themeGame.id)) {
+      refreshedRef.current.add(themeGame.id);
+      void refreshTheme(themeGame.id);
+      return;
+    }
+    toast.error("Soundtrack unavailable", { description: music.error });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [music.error]);
 
   const holdMusic = useCallback((on: boolean) => manager.setSuppressed("hidden", on), [manager]);
 

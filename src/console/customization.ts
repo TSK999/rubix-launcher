@@ -20,6 +20,8 @@ export type GameCustomization = {
   pinned?: boolean;
   launchArgs?: string;
   soundtrack?: Soundtrack;
+  /** `false` turns automatic soundtrack discovery off for this game. */
+  autoSoundtrack?: boolean;
 };
 
 type CustomMap = Record<string, GameCustomization>;

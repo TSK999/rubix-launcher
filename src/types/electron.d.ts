@@ -107,6 +107,16 @@ declare global {
         launchWithArgs: (payload: { path: string; args: string }) => Promise<{ ok: boolean; error?: string }>;
         setOverlayShortcut: (accel: string | null) => Promise<{ ok: boolean; accelerator?: string | null; error?: string }>;
         onOverlayShortcut: (cb: () => void) => () => void;
+        /** Automatic soundtrack lookups (electron/khinsider.cjs). Absent before 1.9.0. */
+        ostSearch?: (query: string) => Promise<{
+          ok: boolean; error?: string;
+          albums?: Array<{ slug: string; title: string; platforms?: string; type?: string; year?: string }>;
+        }>;
+        ostAlbum?: (slug: string) => Promise<{
+          ok: boolean; error?: string; title?: string;
+          tracks?: Array<{ name: string; path: string; seconds: number }>;
+        }>;
+        ostTrack?: (payload: { path: string; fresh?: boolean }) => Promise<{ ok: boolean; error?: string; url?: string }>;
       };
       epic: {
         scanInstalled: () => Promise<{

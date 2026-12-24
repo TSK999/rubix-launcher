@@ -4,6 +4,20 @@ All notable changes to RUBIX Launcher are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.9.0] - 2026-12-24
+
+### Added
+- Automatic game soundtracks in Console Mode: the library is scanned in the background and each game's theme is looked up on KHInsider, so highlighting a game plays its music without any setup.
+- Deterministic matching — titles are normalised (editions, trademarks, roman numerals), albums of sequels, remixes and arrangements are rejected, and menu, title-screen, main-theme and opening tracks are preferred over everything else; dialogue, effects and jingles are never picked.
+- Only confident matches with audio that actually resolves are assigned; lower-confidence candidates stay available under "Find another theme".
+- Game customisation: automatic soundtrack toggle, detected track and album, preview, "Find another theme", "Reset to automatic" and manual override.
+- Sound settings: global "Automatic soundtracks" switch and "Rescan library".
+- Newly added games are looked up automatically; results are stored locally and lookups are throttled and cached on disk.
+
+### Changed
+- A soundtrack set by hand always takes priority and is never replaced by the automatic one.
+- Automatic themes play through the existing engine (600 ms selection delay, 1.5 s crossfade, looping, volume, launch/return fades) and neighbouring games are preloaded to avoid buffering.
+
 ## [1.8.5] - 2026-07-05
 
 ### Added

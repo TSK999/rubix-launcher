@@ -103,6 +103,7 @@ autoUpdater.on("update-downloaded", (info) => {
 });
 
 const consoleNative = require("./console.cjs")(() => mainWindow);
+require("./khinsider.cjs")();
 
 function createWindow() {
   // Resolve preload via app path so it works the same inside asar and unpacked.

@@ -7,7 +7,9 @@ import { useConsole, setCustomization } from "../ConsoleContext";
 import { FocusScope, NavButton } from "../Focus";
 import { AUDIO_ACCEPT, IMAGE_ACCEPT, canPlayAudio, deleteFile, resolveMediaUrl, storeFile, type Soundtrack } from "../customization";
 import { artworkFor, titleOf, updateLibraryGame } from "../data";
-import { ActionRow, Art, SectionTitle, StepperRow, TextPrompt, ToggleRow, Unavailable } from "../ui";
+import { autoThemeOf, nextTheme, ostApi, useOstEntries, useOstProgress } from "../autoOst";
+import { useConsoleSettings } from "../settings";
+import { ActionRow, Art, InfoRow, SectionTitle, StepperRow, TextPrompt, ToggleRow, Unavailable } from "../ui";
 
 const EMPTY_TRACK: Soundtrack = { src: "", start: 0, volume: 0.8, loop: true, alternates: [] };
 const describe = (ref?: string, label?: string) =>
@@ -26,6 +28,31 @@ export const Customize = ({ id }: { id: string }) => {
   const fileRef = useRef<HTMLInputElement>(null);
   const fileTarget = useRef<{ accept: string; apply: (ref: string, name: string) => void; audio?: boolean } | null>(null);
   const track = custom.soundtrack ?? EMPTY_TRACK;
+  const settings = useConsoleSettings();
+  const ost = useOstEntries();
+  const scan = useOstProgress();
+  const [finding, setFinding] = useState(false);
+  const autoOn = custom.autoSoundtrack !== false;
+  const entry = ost[id];
+  const auto = autoOn && settings.autoSoundtracks ? autoThemeOf(id, ost) : null;
+  const canAuto = !!ostApi();
+  /** What the preview button plays: the manual soundtrack, else the automatic one. */
+  const previewSrc = track.src || auto?.url || "";
+  const autoStatus = !canAuto
+    ? "Needs the desktop app"
+    : !settings.autoSoundtracks
+      ? "Turned off in Settings"
+      : !autoOn
+        ? "Off for this game"
+        : auto
+          ? auto.name
+          : scan.running && (!entry || scan.current === game?.title)
+            ? "Searching…"
+            : entry?.status === "error"
+              ? "Source unavailable — will retry"
+              : entry
+                ? "No confident match"
+                : "Waiting to be scanned";
 
   const stopPreview = () => {
     audioRef.current?.pause();
@@ -71,13 +98,13 @@ export const Customize = ({ id }: { id: string }) => {
 
   const preview = async () => {
     if (previewing) return stopPreview();
-    if (!track.src) return;
+    if (!previewSrc) return;
     try {
       c.holdMusic(true);
-      const el = new Audio(await resolveMediaUrl(track.src));
+      const el = new Audio(await resolveMediaUrl(previewSrc));
       el.volume = track.volume;
       el.loop = track.loop;
-      el.addEventListener("loadedmetadata", () => (el.currentTime = track.start), { once: true });
+      if (track.src) el.addEventListener("loadedmetadata", () => (el.currentTime = track.start), { once: true });
       el.addEventListener("ended", stopPreview);
       audioRef.current = el;
       await el.play();
@@ -161,11 +188,36 @@ export const Customize = ({ id }: { id: string }) => {
         <div className="pt-4">
           <SectionTitle>Soundtrack</SectionTitle>
         </div>
+        <ToggleRow
+          label="Automatic soundtrack"
+          hint="Finds this game's theme on KHInsider and plays it when the game is highlighted"
+          value={autoOn}
+          onChange={(v) => {
+            stopPreview();
+            set({ autoSoundtrack: v ? undefined : false });
+          }}
+        />
+        <InfoRow label="Detected track" value={track.src && auto ? `${auto.name} (replaced by your own)` : autoStatus} />
+        {auto && <InfoRow label="Album" value={`${auto.album} · ${auto.score}% match`} />}
+        <ActionRow
+          label="Find another theme"
+          hint={entry?.candidates.length ? `${entry.candidates.length} possible tracks found` : undefined}
+          value={finding ? "Looking…" : undefined}
+          disabled={finding || !canAuto || !autoOn || !settings.autoSoundtracks || !!track.src || (entry?.candidates.length ?? 0) < 2}
+          onClick={() => {
+            stopPreview();
+            setFinding(true);
+            void nextTheme(id)
+              .then((ok) => !ok && toast("No other playable theme was found"))
+              .finally(() => setFinding(false));
+          }}
+        />
+        {!canAuto && <Unavailable>Automatic soundtracks are looked up by the Rubix desktop app (1.9.0 or newer). In the browser only a soundtrack you set yourself plays.</Unavailable>}
         <div className="grid grid-cols-[1fr_auto_auto] gap-2" data-nav-row="">
           <ActionRow
-            label="Background soundtrack"
+            label="Manual override"
             hint="Use audio you own or are authorised to use"
-            value={track.src ? describe(track.src, track.label) : "Rubix ambience"}
+            value={track.src ? describe(track.src, track.label) : auto ? "Automatic" : "Rubix ambience"}
             onClick={() =>
               setPrompt({ title: "Soundtrack address (MP3, WAV, OGG or FLAC)", initial: track.src.startsWith("file:") ? "" : track.src, placeholder: "https://", apply: (v) => setTrack({ src: v, label: undefined }) })
             }
@@ -183,7 +235,7 @@ export const Customize = ({ id }: { id: string }) => {
               set({ soundtrack: undefined });
             }}
           >
-            Reset
+            Reset to automatic
           </NavButton>
         </div>
         <StepperRow label="Start position" display={`${track.start}s`} disabled={!track.src} onStep={(d) => setTrack({ start: Math.max(0, track.start + d * 5) })} />
@@ -241,7 +293,7 @@ export const Customize = ({ id }: { id: string }) => {
             <Art sources={art.cover} alt="" eager className="h-full w-full object-cover" />
           </span>
           <NavButton
-            disabled={!track.src}
+            disabled={!previewSrc}
             onClick={() => void preview()}
             className={cn("flex flex-1 items-center justify-center gap-2 rounded-full bg-foreground/15 py-4 text-lg focus:bg-foreground focus:text-background")}
           >

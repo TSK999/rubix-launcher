@@ -59,6 +59,8 @@ export type ConsoleSettings = {
   reduceAnimations: boolean;
   musicEnabled: boolean;
   musicVolume: number; // 0..1
+  /** Find and play each game's theme automatically when no soundtrack was set by hand. */
+  autoSoundtracks: boolean;
   sfxEnabled: boolean;
   sfxVolume: number; // 0..1
   dynamicBackgrounds: boolean;
@@ -82,6 +84,7 @@ export const DEFAULT_SETTINGS: ConsoleSettings = {
   reduceAnimations: false,
   musicEnabled: true,
   musicVolume: 0.5,
+  autoSoundtracks: true,
   sfxEnabled: true,
   sfxVolume: 0.5,
   dynamicBackgrounds: true,
