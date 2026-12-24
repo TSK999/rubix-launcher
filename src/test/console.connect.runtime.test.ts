@@ -1,6 +1,7 @@
 import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 const roots: Root[] = [];
+(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 function renderHook<T>(hook: () => T) {
   const el = document.createElement('div'); document.body.append(el);
   const root = createRoot(el); roots.push(root);
@@ -10,7 +11,12 @@ function renderHook<T>(hook: () => T) {
   return { result, unmount: () => act(() => { root.unmount(); el.remove(); roots.splice(roots.indexOf(root), 1); }) };
 }
 function cleanup() { roots.splice(0).forEach(root => act(() => root.unmount())); }
-const waitFor = vi.waitFor;
+const waitFor = async (check: () => void) => {
+  for (let i = 0; i < 50; i++) {
+    await act(async () => { await Promise.resolve(); });
+    try { check(); return; } catch (e) { if (i === 49) throw e; }
+  }
+};
 import { afterEach, describe, expect, it, vi } from 'vitest';
 const h = vi.hoisted(() => ({ channel: null as any, register: vi.fn(), remove: vi.fn() }));
 vi.mock('@/integrations/supabase/client', () => ({ supabase: {

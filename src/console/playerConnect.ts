@@ -53,6 +53,8 @@ export function usePlayerConnect(userId?: string) {
     let localDevice: string | null = null;
     const native = window.rubix?.console;
     let latestLibrary = "";
+    const latestArtwork = new Map<string, string>();
+    const covers = new Map<string, string>();
     const libraryRequests = new Map<string, { peer: string; scope: string }>();
     const receiveLibrary = (value: unknown) => {
       if (!value || typeof value !== "object") return;
@@ -60,7 +62,7 @@ export function usePlayerConnect(userId?: string) {
       const expected = libraryRequests.get(event.commandId);
       if (!expected || event.version !== 1 || event.sourceDeviceId !== expected.peer || event.targetDeviceId !== id || event.scope !== expected.scope || !validLibraryPage(event.data)) return;
       libraryRequests.delete(event.commandId);
-      if (event.scope === "artwork" && event.data.image) setArtwork({ deviceId: expected.peer, image: event.data.image });
+      if (event.scope === "artwork" && event.data.image && latestArtwork.get(expected.peer) === event.commandId) setArtwork({ deviceId: expected.peer, image: event.data.image });
       else if (latestLibrary === event.commandId) setLibrary({ deviceId: expected.peer, scope: event.scope, data: event.data });
     };
     const pending = new Map<string, { target: string; timer: ReturnType<typeof setTimeout>; resolve: () => void; reject: (e: Error) => void }>();
@@ -71,6 +73,7 @@ export function usePlayerConnect(userId?: string) {
       const command = makeCommand(id, peer, type, payload, live[peer]?.playbackSessionId ?? null);
       if (type === "library_request") {
         libraryRequests.set(command.id, { peer, scope: String(payload.scope) });
+        if (payload.scope === "artwork") latestArtwork.set(peer, command.id);
         if (payload.scope !== "artwork") { latestLibrary = command.id; setLibrary(null); }
         while (libraryRequests.size > 32) libraryRequests.delete(libraryRequests.keys().next().value!);
       }
@@ -96,6 +99,13 @@ export function usePlayerConnect(userId?: string) {
       retired.set(next.deviceId, seen);
       if (!acceptPlayerState(live[next.deviceId], next, seen)) return;
       live[next.deviceId] = next; publish();
+      const cover = next.track?.coverArt || '';
+      if (covers.get(next.deviceId) !== cover) {
+        covers.set(next.deviceId, cover);
+        setArtwork(null);
+        if (cover && peers.find(p => p.deviceId === next.deviceId)?.capabilities.includes('library'))
+          void send(next.deviceId, 'library_request', { scope: 'artwork', id: cover }).catch(() => {});
+      }
     };
     const ack = (value: unknown) => {
       const a = value as CommandAck;
@@ -125,11 +135,13 @@ export function usePlayerConnect(userId?: string) {
     setStatus("connecting");
     void (async () => {
       const session = (await supabase.auth.getSession()).data.session;
+      if (stopped) return;
       if (!hasPlayerSession(session?.access_token)) throw Error("A full account session is required to connect Player. Sign in again in the desktop app.");
       // Existing Player requires the source controller device to be registered under this auth session.
       const metadata = { name: "Rubix Launcher", platform: window.rubix?.isElectron ? "windows" : "web",
         client_version: "1.9.1", capabilities: [] as Json, last_seen_at: new Date().toISOString() };
       const existing = await supabase.from("player_devices").select("device_id").eq("user_id", userId).eq("device_id", id).maybeSingle();
+      if (stopped) return;
       if (existing.error) throw Error("Player device access could not be checked.");
       let registrationError = existing.data ? null : (await supabase.from("player_devices").insert({ user_id: userId, device_id: id, ...metadata })).error;
       if (existing.data || registrationError?.code === "23505") {

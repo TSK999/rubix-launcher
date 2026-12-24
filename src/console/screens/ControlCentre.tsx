@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { Bell, Download, Gamepad2, Home, Layers, Music2, Pause, Play, Power, SkipBack, SkipForward, SlidersHorizontal, UserRound, Users, Volume2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { supabase } from "@/integrations/supabase/client";
+import { uploadScreenshot } from "@/lib/game-user-data";
 import { acceptFriendRequest } from "@/lib/rubix-profile";
 import { useUploads } from "@/lib/upload-manager";
 import { useConsole } from "../ConsoleContext";
@@ -81,7 +82,15 @@ export const ControlCentre = () => {
       {game && <>
         <InfoRow label="Game memory" value={`${Math.round((c.sessions.data?.sessions.find(s => s.id === game.id)?.memory || 0) / 1048576)} MB`} />
         {window.rubix?.screenshots && <ActionRow label="Take screenshot" onClick={() => {
-          void window.rubix!.screenshots.capture().then(shot => { if (!shot?.ok) toast.error('Could not capture screenshot'); else toast.success('Screenshot captured'); }).catch(() => toast.error('Could not capture screenshot'));
+          void (async () => {
+            if (!c.userId) throw Error('Sign in to save screenshots');
+            const shot = await window.rubix!.screenshots.capture();
+            if (!shot?.ok || !shot.dataUrl) throw Error('Could not capture screenshot');
+            const blob = await (await fetch(shot.dataUrl)).blob();
+            await uploadScreenshot(c.userId, game.id, blob, { width: shot.width, height: shot.height, name: `screenshot-${Date.now()}.png` });
+            await qc.invalidateQueries({ queryKey: ['console', 'screenshots', c.userId] });
+            toast.success(`Screenshot saved to ${game.title}`);
+          })().catch((e: Error) => toast.error(e.message));
         }} />}
         <InfoRow label="Game pause" value="Not requested — use the game's pause menu" />
         <p className="text-xs text-foreground/60">Pause in-game first and use the keyboard here. Some games still receive controller input in the background.</p>

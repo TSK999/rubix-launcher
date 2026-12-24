@@ -34,3 +34,11 @@ The keyboard shortcut can reduce the existing Launcher window to a bottom-screen
 Launcher automated tests and JavaScript syntax checks are run in this project. Native Windows behavior, physical controllers, the Tauri IPC adapter, real Player playback/catalog delivery and audible audio output require testing on the two rebuilt desktop apps. KHInsider lookup code is preserved; its real-source availability remains unverified here.
 
 The sandbox sign-in used for browser checks does not carry `session_id`, so the existing Player security policy correctly rejects it. Launcher now detects this before registration and explains that a full account sign-in is needed. No Player policies were weakened. Real Player connection remains unverified.
+
+## Actual verification (2026-12-24)
+
+- Launcher production Vite build passed; existing chunk-size, mixed-import and Browserslist warnings remain.
+- 65 Launcher tests passed before the final documentation/screenshot changes; final test count is checked again before delivery. Coverage includes private topic registration, exact target ACK handling, denied registration, command validation, stale state, Player priority, ambience crossfades, native session persistence, action restrictions and Steam resume fallback.
+- Signed-in browser checks passed for ambience settings, persistence, preserving automatic soundtrack controls, clean refusal of the sandbox's session-less Player sign-in, keyboard Control Centre navigation and no runtime/console errors.
+- Independent review found a Steam resume/Back regression. Launcher now falls back to launcher URI refocus and closes the Control Centre even when foreground activation fails.
+- No real Player device or game was used. No Windows/Tauri build, physical controller, live catalog transfer, audio listening or real KHInsider lookup was verified.
