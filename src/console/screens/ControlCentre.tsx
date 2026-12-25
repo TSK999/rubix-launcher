@@ -16,7 +16,7 @@ import { FocusScope, Hints, NavButton } from "../Focus";
 import { usePad } from "../input";
 import { formatVram, inputIsolation, pauseState, stepVolume, useGameNative } from "../native";
 import { ALL_SHORTCUTS, updateSettings, useConsoleSettings, type ShortcutId } from "../settings";
-import { artworkFor, formatBytes, timeAgo, titleOf, usePlayerHistory, useUpdater } from "../data";
+import { artworkFor, formatBytes, timeAgo, titleOf, useClock, usePlayerHistory, useUpdater } from "../data";
 import { ActionRow, Art, InfoRow, StepperRow, ToggleRow, Unavailable } from "../ui";
 import { openSpotifyApp, useSpotifyControls } from "./Media";
 import { SystemVolumeRow, useFullscreen } from "./Settings";
@@ -39,8 +39,9 @@ const ICONS: Record<ShortcutId, typeof Home> = {
 const pct = (v: number) => `${Math.round(v * 100)}%`;
 const step = (v: number, d: number) => Math.min(1, Math.max(0, +(v + d * 0.1).toFixed(2)));
 
-export const ControlCentre = () => {
+export const ControlCentre = ({ frame }: { frame?: string | null }) => {
   const c = useConsole();
+  const clock = useClock();
   const s = useConsoleSettings();
   const pad = usePad();
   const navigate = useNavigate();
@@ -85,7 +86,7 @@ export const ControlCentre = () => {
     home: <>
       {game && <ActionRow label={`Resume ${titleOf(game, c.customs[game.id] ?? {})}`} onClick={() => void c.resume(game)} />}
       <ActionRow label="Go to the home screen" onClick={() => { close(); c.goHome(); }} />
-      {game && <Unavailable>Overlay works with windowed/borderless games. Exclusive fullscreen may hide it. Steam Input or Windows may also handle PS/Guide; the game may still receive controller input. No injection or suspension is used.</Unavailable>}
+      {game && <Unavailable>Works best with borderless or windowed games; exclusive fullscreen can hide this screen. The game keeps running while you are here.</Unavailable>}
       {game && <>
         <InfoRow label="Game memory" value={`${Math.round((c.sessions.data?.sessions.find(s => s.id === game.id)?.memory || 0) / 1048576)} MB`} />
         {window.rubix?.screenshots && <ActionRow label="Take screenshot" onClick={() => {
@@ -285,15 +286,46 @@ export const ControlCentre = () => {
     ),
   };
 
+  const gameTitle = game ? titleOf(game, c.customs[game.id] ?? {}) : "";
   return (
-    <div className="console-fade-in-fast fixed inset-0 z-50 flex flex-col justify-end bg-background/55">
-      <button type="button" aria-label="Close Control Centre" tabIndex={-1} className="flex-1" onClick={returnToGame} />
-      <FocusScope onBack={returnToGame} className="console-rise max-h-[95vh] overflow-y-auto bg-background/85 px-[5vw] pb-8 pt-6 backdrop-blur-2xl">
-        <div className="mx-auto mb-6 min-h-[11rem] max-w-3xl space-y-2">
-          <p className="text-sm uppercase tracking-[0.2em] text-foreground/55">{ALL_SHORTCUTS.find((x) => x.id === active)?.label}</p>
-          {panels[active]}
+    <div className="console-fade-in-fast fixed inset-0 z-50 flex flex-col justify-end">
+      {/* In front of a game: the last frame of the game itself, never the launcher's own background. */}
+      {frame && <img src={frame} alt="" draggable={false} className="absolute inset-0 h-full w-full object-cover" />}
+      <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-background via-background/75 to-background/30" aria-hidden="true" />
+      <button type="button" aria-label="Close Control Centre" tabIndex={-1} className="relative flex-1" onClick={returnToGame} />
+      <header className="pointer-events-none absolute inset-x-[5vw] top-[5vh] flex items-start justify-between">
+        <div className="min-w-0">
+          <p className="mb-2 text-xs font-medium uppercase tracking-[0.25em] text-foreground/60">{game ? "Now playing" : "Control Centre"}</p>
+          {game && (
+            <Art slot="logo" sources={artworkFor(game, c.customs[game.id] ?? {}).logo} alt={gameTitle} eager className="max-h-20 max-w-[22rem] object-contain object-left drop-shadow-[0_0.25rem_1rem_hsl(var(--background)/0.9)]">
+              <p className="truncate text-4xl font-light">{gameTitle}</p>
+            </Art>
+          )}
         </div>
-        <div className="flex justify-center gap-3" data-nav-row="">
+        <time className="text-2xl font-light tabular-nums">{clock}</time>
+      </header>
+      <FocusScope onBack={returnToGame} className="console-rise relative px-[5vw] pb-[3.5vh]">
+        <div className="mb-6 flex items-end justify-center gap-5">
+          {running.map((g) => {
+            const title = titleOf(g, c.customs[g.id] ?? {});
+            return (
+              <NavButton key={g.id} aria-label={`Resume ${title}`} onClick={() => void c.resume(g)} className="w-[13rem] shrink-0 overflow-hidden rounded-2xl bg-background/70 text-left ring-1 ring-foreground/10">
+                <span className="block aspect-square overflow-hidden bg-foreground/10">
+                  <Art tile crop={{ x: c.customs[g.id]?.coverCropX, y: c.customs[g.id]?.coverCropY }} sources={artworkFor(g, c.customs[g.id] ?? {}).cover} alt="" eager className="h-full w-full object-cover" />
+                </span>
+                <span className="block px-4 py-3">
+                  <span className="block truncate text-base">{title}</span>
+                  <span className="flex items-center gap-2 text-sm text-primary"><Play className="h-3.5 w-3.5 fill-current" />Resume</span>
+                </span>
+              </NavButton>
+            );
+          })}
+          <section aria-label={ALL_SHORTCUTS.find((x) => x.id === active)?.label} className="max-h-[52vh] min-h-[13rem] w-[46rem] max-w-full overflow-y-auto rounded-2xl bg-background/75 p-6 ring-1 ring-foreground/10">
+            <p className="mb-4 text-xs font-medium uppercase tracking-[0.25em] text-foreground/55">{ALL_SHORTCUTS.find((x) => x.id === active)?.label}</p>
+            <div key={active} className="console-fade-in-fast space-y-2">{panels[active]}</div>
+          </section>
+        </div>
+        <div className="mx-auto flex w-fit gap-3 rounded-full bg-background/70 p-2 ring-1 ring-foreground/10" data-nav-row="">
           {shortcuts.map((sc, i) => {
             const Icon = ICONS[sc.id];
             return (
@@ -309,11 +341,11 @@ export const ControlCentre = () => {
                 }}
                 onClick={() => setActive(sc.id)}
                 className={cn(
-                  "relative grid h-16 w-16 place-items-center rounded-full focus:bg-foreground focus:text-background",
-                  active === sc.id ? "bg-foreground/25" : "bg-foreground/10",
+                  "relative grid h-16 w-16 place-items-center rounded-full transition-transform duration-150 focus:scale-110 focus:bg-foreground focus:text-background",
+                  active === sc.id ? "bg-foreground/20" : "text-foreground/75",
                 )}
               >
-                <Icon className="h-7 w-7" />
+                <Icon className="h-7 w-7" strokeWidth={1.75} />
                 {sc.id === "notifications" && notifications > 0 && (
                   <span className="absolute -right-0.5 -top-0.5 grid h-5 min-w-5 place-items-center rounded-full bg-primary px-1 text-xs text-primary-foreground">
                     {notifications}
@@ -323,7 +355,7 @@ export const ControlCentre = () => {
             );
           })}
         </div>
-        <Hints className="mt-5 justify-center" items={[{ action: "back", label: "Close" }]} />
+        <Hints className="mt-4 justify-center" items={[{ action: "confirm", label: "Select" }, { action: "back", label: game ? "Back to game" : "Close" }]} />
       </FocusScope>
     </div>
   );

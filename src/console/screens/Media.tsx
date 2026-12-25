@@ -48,7 +48,7 @@ export const Media = () => {
 
   return (
     <div className="flex h-full flex-col">
-      <div className="flex items-start gap-3 pl-[5vw] pt-2" data-nav-row="" style={{ height: "10.8rem", paddingTop: "0.3rem" }}>
+      <div className="flex items-start gap-3 pl-[5vw] pt-2" data-nav-row="" style={{ height: "12.3rem", paddingTop: "0.3rem" }}>
         {tiles.map((t, i) => (
           <NavButton
             key={t.id}
@@ -56,7 +56,7 @@ export const Media = () => {
             aria-label={t.label}
             onFocus={() => setTile(t.id)}
             onClick={() => (t.id === "spotify" ? openSpotifyApp() : setTile(t.id))}
-            style={{ width: tile === t.id ? "10rem" : "6rem", height: tile === t.id ? "10rem" : "6rem" }}
+            style={{ width: tile === t.id ? "11.5rem" : "7.5rem", height: tile === t.id ? "11.5rem" : "7.5rem" }}
             className={cn(
               "grid shrink-0 place-items-center overflow-hidden rounded-xl bg-foreground/10 transition-[width,height,opacity] duration-200",
               tile === t.id ? "opacity-100" : "opacity-70",

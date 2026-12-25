@@ -1,5 +1,5 @@
 import { memo, useEffect, useMemo, useState } from "react";
-import { Gamepad2, LayoutGrid, MoreHorizontal, Play, Sparkles, Download, Star, RotateCcw } from "lucide-react";
+import { Gamepad2, LayoutGrid, MoreHorizontal, Play, Sparkles, Download, Star, RotateCcw, Info, SlidersHorizontal, Pin, EyeOff } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { Game } from "@/lib/game-types";
 import { getGameSource } from "@/lib/game-types";
@@ -9,12 +9,13 @@ import { Hints, NavButton, useAction, focusRing } from "../Focus";
 import { SOURCE_LABEL, artworkFor, timeAgo, titleOf, useMediaUrl, useStamps, type GameStatus } from "../data";
 import { Art, ContextMenu } from "../ui";
 import { useConsoleSettings } from "../settings";
+import { artworkPending } from "../artwork";
 import { WelcomeHub } from "./WelcomeHub";
 
 const MAX_TILES = 16;
-const TILE = 6; // rem
-const TILE_ACTIVE = 10; // rem
-const GAP = 0.75; // rem
+const TILE = 7.5; // rem
+const TILE_ACTIVE = 11.5; // rem
+const GAP = 0.875; // rem
 
 /** Pinned first, then most recently played, then the rest of the installed library. */
 export const useCarouselGames = () => {
@@ -84,8 +85,8 @@ const Tile = memo(function Tile({
       onClick={onConfirm}
       style={{ width: `${active ? TILE_ACTIVE : TILE}rem`, height: `${active ? TILE_ACTIVE : TILE}rem` }}
       className={cn(
-        "relative shrink-0 overflow-hidden rounded-xl bg-foreground/10 transition-[width,height,opacity] duration-200",
-        active ? "opacity-100" : "opacity-70",
+        "relative shrink-0 overflow-hidden rounded-2xl bg-foreground/10 transition-[width,height,opacity,box-shadow] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]",
+        active ? "opacity-100" : "opacity-75",
       )}
     >
       {children}
@@ -134,8 +135,8 @@ export const Home = () => {
             onSelect={() => c.setHomeTile("welcome")}
             onConfirm={() => c.setHomeTile("welcome")}
           >
-            <span className="grid h-full w-full place-items-center bg-primary/80">
-              <Sparkles className="h-[40%] w-[40%]" />
+            <span className="grid h-full w-full place-items-center bg-gradient-to-br from-primary to-primary/50">
+              <Sparkles className="h-[36%] w-[36%]" strokeWidth={1.5} />
             </span>
           </Tile>
           {tiles.map((g) => (
@@ -154,12 +155,15 @@ export const Home = () => {
                 crop={{ x: c.customs[g.id]?.coverCropX, y: c.customs[g.id]?.coverCropY }}
                 className="h-full w-full object-cover"
               >
-                <span className="grid h-full w-full place-items-center p-2 text-center text-xs text-foreground/70">
-                  {titleOf(g, c.customs[g.id] ?? {})}
-                </span>
+                {/* Quiet while the first artwork answer is on its way; a title only when there is genuinely no cover. */}
+                {!artworkPending(g, c.customs[g.id] ?? {}) && (
+                  <span className="grid h-full w-full place-items-center bg-gradient-to-br from-foreground/10 to-transparent p-3 text-center text-sm font-medium leading-tight text-foreground/80">
+                    {titleOf(g, c.customs[g.id] ?? {})}
+                  </span>
+                )}
               </Art>
-              {c.status(g) === "running" && <span className="absolute bottom-2 left-2 rounded-full bg-background/70 p-1.5" aria-label="Live session"><RotateCcw className="h-4 w-4" /></span>}
-              {g.favorite && <Star className="absolute right-1.5 top-1.5 h-4 w-4 fill-current drop-shadow" />}
+              {c.status(g) === "running" && <span className="absolute bottom-2 left-2 grid h-7 w-7 place-items-center rounded-full bg-background/75 backdrop-blur" aria-label="Live session"><RotateCcw className="h-4 w-4" /></span>}
+              {g.favorite && <span className="absolute right-2 top-2 grid h-6 w-6 place-items-center rounded-full bg-background/60 backdrop-blur"><Star className="h-3.5 w-3.5 fill-current" /></span>}
             </Tile>
           ))}
           <Tile
@@ -168,14 +172,14 @@ export const Home = () => {
             onSelect={() => c.setHomeTile("library")}
             onConfirm={() => c.openView({ type: "library" })}
           >
-            <span className="grid h-full w-full place-items-center bg-foreground/10">
-              <LayoutGrid className="h-[40%] w-[40%]" />
+            <span className="grid h-full w-full place-items-center bg-foreground/10 backdrop-blur-md">
+              <LayoutGrid className="h-[36%] w-[36%]" strokeWidth={1.5} />
             </span>
           </Tile>
         </div>
       </div>
 
-      <p className="pl-[5vw] pt-3 text-xl font-medium" style={{ marginLeft: `${Math.min(index, 1) * (TILE + GAP) + 0.3}rem` }}>
+      <p key={`title-${c.homeTile}`} className="console-fade-in-fast pl-[5vw] pt-3 text-xl font-medium" style={{ marginLeft: `${Math.min(index, 1) * (TILE + GAP) + 0.3}rem` }}>
         {game ? titleOf(game, custom) : c.homeTile === "library" ? "Game Library" : "Welcome Hub"}
       </p>
 
@@ -234,7 +238,7 @@ export const Home = () => {
         <Hints
           className="absolute bottom-[2.5vh] right-[5vw]"
           items={[
-            { action: "triangle", label: "Details" },
+            { action: "triangle", label: "Game hub" },
             { action: "square", label: game.favorite ? "Unfavourite" : "Favourite" },
             { action: "options", label: "Options" },
           ]}
@@ -248,16 +252,18 @@ export const Home = () => {
       {menuFor && (
         <ContextMenu
           title={titleOf(menuFor, c.customs[menuFor.id] ?? {})}
+          subtitle={SOURCE_LABEL[getGameSource(menuFor)]}
           onClose={() => setMenuFor(null)}
           items={[
-            { label: "View details", onSelect: () => c.openView({ type: "details", id: menuFor.id }) },
-            { label: "Customise", onSelect: () => c.openView({ type: "customize", id: menuFor.id }) },
-            { label: menuFor.favorite ? "Remove from favourites" : "Add to favourites", onSelect: () => c.toggleFavorite(menuFor) },
+            { icon: <Info />, label: "Game hub", onSelect: () => c.openView({ type: "details", id: menuFor.id }) },
+            { icon: <SlidersHorizontal />, label: "Customise", hint: "Artwork, music", onSelect: () => c.openView({ type: "customize", id: menuFor.id }) },
+            { icon: <Star />, label: menuFor.favorite ? "Remove from favourites" : "Add to favourites", onSelect: () => c.toggleFavorite(menuFor) },
             {
+              icon: <Pin />,
               label: c.customs[menuFor.id]?.pinned ? "Unpin from home" : "Pin to home",
               onSelect: () => setCustomization(menuFor.id, { pinned: !c.customs[menuFor.id]?.pinned }),
             },
-            { label: "Hide from home", onSelect: () => setCustomization(menuFor.id, { hidden: true }) },
+            { icon: <EyeOff />, label: "Hide from home", onSelect: () => setCustomization(menuFor.id, { hidden: true }) },
           ]}
         />
       )}
@@ -282,13 +288,19 @@ export const Backdrop = () => {
     [game, c.customs, settings.dynamicBackgrounds],
   );
   // Settle before loading a large image, so scrolling fast doesn't fetch every background.
-  const [shown, setShown] = useState<{ key: string; sources: string[] }>({ key: "none", sources: [] });
+  // The previous picture stays underneath until the next one has faded in: no flash of empty background.
+  const [layers, setLayers] = useState<{ key: string; sources: string[] }[]>([]);
   const key = game ? `${game.id}|${sources.join("|")}` : "none";
   useEffect(() => {
-    const t = window.setTimeout(() => setShown({ key, sources }), 220);
+    const t = window.setTimeout(() => setLayers((prev) => (prev[prev.length - 1]?.key === key ? prev : [...prev.slice(-1), { key, sources }])), 220);
     return () => window.clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);
+  useEffect(() => {
+    if (layers.length < 2) return;
+    const t = window.setTimeout(() => setLayers((prev) => prev.slice(-1)), 900);
+    return () => window.clearTimeout(t);
+  }, [layers]);
 
   // Warm the neighbouring games' backgrounds.
   const next = useNeighbourBackground();
@@ -297,11 +309,13 @@ export const Backdrop = () => {
   return (
     <div className="pointer-events-none absolute inset-0 overflow-hidden bg-background" aria-hidden="true">
       <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_70%_20%,hsl(var(--primary)/0.22),transparent_60%)]" />
-      {shown.sources.length > 0 && (
-        <div key={shown.key} className="console-fade-in absolute inset-0">
-          <Art sources={shown.sources} alt="" eager className="console-drift h-full w-full object-cover" />
+      {layers.map((layer) => (
+        // An artwork layer stays see-through until its picture has loaded, so the previous one never blinks to black.
+        <div key={layer.key} className={cn("console-fade-in absolute inset-0", !layer.sources.length && "bg-background")}>
+          {!layer.sources.length && <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_70%_20%,hsl(var(--primary)/0.22),transparent_60%)]" />}
+          {layer.sources.length > 0 && <Art slot="background" sources={layer.sources} alt="" eager className="console-drift absolute inset-0 h-full w-full object-cover" />}
         </div>
-      )}
+      ))}
       <div className="absolute inset-0 bg-gradient-to-r from-background/85 via-background/35 to-transparent" />
       <div className="absolute inset-0 bg-gradient-to-t from-background via-background/20 to-background/60" />
     </div>

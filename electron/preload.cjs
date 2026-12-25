@@ -114,6 +114,11 @@ contextBridge.exposeInMainWorld("rubix", {
     ostSearch: (query) => ipcRenderer.invoke("console:ost-search", query),
     ostAlbum: (slug) => ipcRenderer.invoke("console:ost-album", slug),
     ostTrack: (payload) => ipcRenderer.invoke("console:ost-track", payload),
+    onOverlayFrame: (cb) => {
+      const handler = (_e, data) => cb(typeof data === "string" ? data : null);
+      ipcRenderer.on("console:overlay-frame", handler);
+      return () => ipcRenderer.removeListener("console:overlay-frame", handler);
+    },
     onOverlayShortcut: (cb) => {
       const handler = () => cb();
       ipcRenderer.on("console:overlay-shortcut", handler);

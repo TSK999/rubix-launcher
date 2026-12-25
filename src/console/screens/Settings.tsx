@@ -377,8 +377,8 @@ export const Settings = () => {
   };
 
   return (
-    <div className="grid h-full grid-cols-[20rem_minmax(0,1fr)] gap-10 px-[5vw] pt-4">
-      <nav data-nav-group="" className="space-y-1 overflow-y-auto pb-10 pr-2 pt-1">
+    <div className="grid h-full grid-cols-[20rem_minmax(0,1fr)] gap-8 px-[5vw] pb-[4vh] pt-2">
+      <nav data-nav-group="" className="space-y-1 overflow-y-auto rounded-2xl bg-background/55 p-3 ring-1 ring-foreground/10 backdrop-blur-xl">
         {CATEGORIES.map((cat, i) => (
           <NavButton
             key={cat}
@@ -387,17 +387,19 @@ export const Settings = () => {
             onFocus={() => setCategory(cat)}
             onClick={() => setCategory(cat)}
             className={cn(
-              "block w-full rounded-lg px-5 py-3 text-left text-xl focus:bg-foreground focus:text-background",
-              category === cat ? "bg-foreground/15" : "text-foreground/70",
+              "block w-full rounded-xl px-5 py-3 text-left text-xl focus:bg-foreground focus:text-background focus:shadow-none",
+              category === cat ? "bg-foreground/15 font-medium" : "text-foreground/70",
             )}
           >
             {cat}
           </NavButton>
         ))}
       </nav>
-      <div className="max-w-3xl space-y-2 overflow-y-auto pb-12 pr-2 pt-1">
-        <h1 className="mb-5 text-4xl font-light">{category}</h1>
-        {panels[category]}
+      <div className="overflow-y-auto rounded-2xl bg-background/55 px-8 pb-10 pt-7 ring-1 ring-foreground/10 backdrop-blur-xl">
+        <div key={category} className="console-fade-in-fast max-w-3xl space-y-2">
+          <h1 className="mb-5 text-4xl font-light">{category}</h1>
+          {panels[category]}
+        </div>
       </div>
     </div>
   );

@@ -17,3 +17,4 @@
 
 - Windows scan payloads stay outside the encoded script command line, and Steam executable mappings come only from installed manifests plus actual processes; why: populated libraries must not exceed Windows command limits or guess game identities.
 - Library archive imports are additive and reload the shared customization store after commit/rollback, remapping embedded file IDs; why: later edits must not erase imported overrides or overwrite uploaded media.
+- The in-game Control Centre is the main window raised full screen over a still frame captured in memory before it shows (`console:overlay-frame`), never a second renderer; why: one renderer keeps music, Player, sessions and controller focus, and a separate transparent window is unverified on Windows.

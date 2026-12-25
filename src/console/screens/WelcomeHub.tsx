@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { ChevronDown, ChevronUp, Gamepad2 } from "lucide-react";
+import { Award, ChevronDown, ChevronUp, Gamepad2, Play, RotateCcw } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { formatPlaytime } from "@/hooks/useGamePlaytimes";
 import { useRichPresenceMap } from "@/lib/presence";
@@ -9,10 +9,12 @@ import { useConsole } from "../ConsoleContext";
 import { FocusScope, NavButton } from "../Focus";
 import { usePad } from "../input";
 import { ALL_WIDGETS, updateSettings, useConsoleSettings, type WidgetId } from "../settings";
-import { artworkFor, formatBytes, timeAgo, titleOf, useFriends, usePlayerHistory, useRecentScreenshots, useStamps, useUpdater } from "../data";
+import { SOURCE_LABEL, artworkFor, formatBytes, timeAgo, titleOf, useFriends, usePlayerHistory, useRecentScreenshots, useStamps, useUpdater } from "../data";
 import { Art, glass } from "../ui";
+import { artworkPending } from "../artwork";
+import { getGameSource } from "@/lib/game-types";
 
-const card = cn("min-w-0 overflow-hidden rounded-xl p-5 text-left", glass);
+const card = "min-w-0 overflow-hidden rounded-2xl bg-background/55 p-6 text-left ring-1 ring-foreground/10 backdrop-blur-xl";
 const cardTitle = "mb-3 text-xs font-medium uppercase tracking-[0.2em] text-foreground/55";
 
 export const useSystemInfo = () =>
@@ -47,7 +49,7 @@ export const WelcomeHub = () => {
   const updater = useUpdater();
 
   const recent = useMemo(
-    () => [...c.games].filter((g) => g.lastPlayedAt).sort((a, b) => b.lastPlayedAt! - a.lastPlayedAt!).slice(0, 4),
+    () => [...c.games].filter((g) => g.lastPlayedAt).sort((a, b) => b.lastPlayedAt! - a.lastPlayedAt!).slice(0, 6),
     [c.games],
   );
   const suggestions = useMemo(
@@ -58,6 +60,7 @@ export const WelcomeHub = () => {
         .slice(0, 4),
     [c.games, c.customs, c.status],
   );
+  const featured = recent[0];
   const totalSeconds = useMemo(() => Array.from(c.playtimes.values()).reduce((n, p) => n + p.total_seconds, 0), [c.playtimes]);
   const topGame = useMemo(
     () => Array.from(c.playtimes.values()).sort((a, b) => b.total_seconds - a.total_seconds)[0],
@@ -66,16 +69,16 @@ export const WelcomeHub = () => {
   const activeUploads = uploads.filter((u) => ["queued", "preparing", "uploading", "processing"].includes(u.status));
 
   const gameRow = (list: typeof recent) => (
-    <div className="rubix-scroll-dark flex gap-3 overflow-x-auto" data-nav-row="">
+    <div className="-m-1 flex gap-3 overflow-x-auto p-1" data-nav-row="">
       {list.map((g) => (
         <NavButton
           key={g.id}
           aria-label={titleOf(g, c.customs[g.id] ?? {})}
           onClick={() => c.openView({ type: "details", id: g.id })}
-          className="h-24 w-24 shrink-0 overflow-hidden rounded-lg bg-foreground/10"
+          className="h-[6.5rem] w-[6.5rem] shrink-0 overflow-hidden rounded-xl bg-foreground/10"
         >
           <Art tile crop={{ x: c.customs[g.id]?.coverCropX, y: c.customs[g.id]?.coverCropY }} sources={artworkFor(g, c.customs[g.id] ?? {}).cover} alt="" className="h-full w-full object-cover">
-            <span className="grid h-full place-items-center p-1 text-center text-xs">{titleOf(g, c.customs[g.id] ?? {})}</span>
+            {!artworkPending(g, c.customs[g.id] ?? {}) && <span className="grid h-full place-items-center p-2 text-center text-xs leading-tight text-foreground/80">{titleOf(g, c.customs[g.id] ?? {})}</span>}
           </Art>
         </NavButton>
       ))}
@@ -83,29 +86,53 @@ export const WelcomeHub = () => {
   );
 
   const widgets: Record<WidgetId, React.ReactNode> = {
-    recent: (
-      <div className={cn(card, "col-span-2")}>
-        <p className={cardTitle}>Recently played</p>
-        {recent.length ? gameRow(recent) : <p className="text-foreground/60">Games you play show up here.</p>}
+    recent: featured ? (
+      <NavButton
+        aria-label={`Jump back in: ${titleOf(featured, c.customs[featured.id] ?? {})}`}
+        onClick={() => c.openView({ type: "details", id: featured.id })}
+        className="relative col-span-2 row-span-2 min-w-0 overflow-hidden rounded-2xl bg-background/55 text-left ring-1 ring-foreground/10"
+      >
+        <span className="absolute inset-0 bg-[radial-gradient(ellipse_at_75%_15%,hsl(var(--primary)/0.35),transparent_65%)]" />
+        <Art slot="background" sources={artworkFor(featured, c.customs[featured.id] ?? {}).background} alt="" eager className="console-fade-in absolute inset-0 h-full w-full object-cover" />
+        <span className="absolute inset-0 bg-gradient-to-t from-background via-background/40 to-transparent" />
+        <span className="absolute inset-x-7 bottom-6 flex items-end justify-between gap-6">
+          <span className="min-w-0">
+            <span className="mb-3 block text-xs font-medium uppercase tracking-[0.2em] text-foreground/70">Jump back in</span>
+            <Art slot="logo" sources={artworkFor(featured, c.customs[featured.id] ?? {}).logo} alt="" eager className="max-h-20 max-w-[18rem] object-contain object-left drop-shadow-[0_0.25rem_1rem_hsl(var(--background)/0.9)]">
+              <span className="block truncate text-4xl font-light">{titleOf(featured, c.customs[featured.id] ?? {})}</span>
+            </Art>
+            <span className="mt-3 block truncate text-base text-foreground/70">
+              {[SOURCE_LABEL[getGameSource(featured)], `Played ${timeAgo(featured.lastPlayedAt)}`, c.playtimes.get(featured.id) && formatPlaytime(c.playtimes.get(featured.id)!.total_seconds)].filter(Boolean).join("  ·  ")}
+            </span>
+          </span>
+          <span className="flex shrink-0 items-center gap-2 rounded-full bg-foreground px-6 py-3 text-base font-semibold text-background">
+            {c.status(featured) === "running" ? <RotateCcw className="h-4 w-4" /> : <Play className="h-4 w-4 fill-current" />}
+            {c.status(featured) === "running" ? "Resume" : "Open"}
+          </span>
+        </span>
+      </NavButton>
+    ) : (
+      <div className={cn(card, "col-span-2 row-span-2 grid place-items-center")}>
+        <p className="text-lg text-foreground/60">Games you play show up here.</p>
       </div>
     ),
     recommendations: (
       <div className={cn(card, "col-span-2")}>
-        <p className={cardTitle}>Play next from your library</p>
-        {suggestions.length ? gameRow(suggestions) : <p className="text-foreground/60">Add games in Desktop Mode to get suggestions.</p>}
+        <p className={cardTitle}>{recent.length > 1 ? "Recently played" : "Play next from your library"}</p>
+        {recent.length > 1 ? gameRow(recent.slice(1)) : suggestions.length ? gameRow(suggestions) : <p className="text-foreground/60">Add games in Desktop Mode to get suggestions.</p>}
       </div>
     ),
     playtime: (
       <NavButton className={cn(card, "focus:bg-foreground/15")} onClick={() => c.openView({ type: "library" })}>
         <p className={cardTitle}>Total playtime</p>
-        <p className="text-4xl font-light">{totalSeconds ? formatPlaytime(totalSeconds) : "0m"}</p>
+        <p className="text-5xl font-light">{totalSeconds ? formatPlaytime(totalSeconds) : "0m"}</p>
         {topGame && <p className="mt-2 truncate text-sm text-foreground/60">Most played: {topGame.title_snapshot}</p>}
       </NavButton>
     ),
     friends: (
       <NavButton className={cn(card, "focus:bg-foreground/15")} onClick={() => c.setControlCentre(true)}>
         <p className={cardTitle}>Friends online</p>
-        <p className="text-4xl font-light">{online.length}</p>
+        <p className="text-5xl font-light">{online.length}</p>
         <p className="mt-2 truncate text-sm text-foreground/60">
           {online.length
             ? online
@@ -118,12 +145,12 @@ export const WelcomeHub = () => {
     ),
     achievements: (
       <div className={card}>
-        <p className={cardTitle}>Recent achievements</p>
+        <p className={cardTitle}>Passport stamps</p>
         {stamps?.length ? (
           <ul className="space-y-2">
-            {stamps.slice(0, 3).map((s) => (
+            {stamps.slice(0, 2).map((s) => (
               <li key={s.id} className="flex items-center gap-3">
-                <span className="text-2xl">{s.stamp!.icon_emoji}</span>
+                <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-primary/25 text-primary ring-1 ring-primary/40"><Award className="h-4 w-4" /></span>
                 <span className="min-w-0">
                   <span className="block truncate">{s.stamp!.name}</span>
                   <span className="block text-xs text-foreground/55">{timeAgo(s.earned_at)}</span>
@@ -163,9 +190,9 @@ export const WelcomeHub = () => {
       <div className={cn(card, "col-span-2")}>
         <p className={cardTitle}>Recent screenshots</p>
         {shots?.length ? (
-          <div className="rubix-scroll-dark flex gap-3 overflow-x-auto">
+          <div className="flex gap-3 overflow-x-auto">
             {shots.slice(0, 4).map((s) => (
-              <img key={s.id} src={s.url} alt="" loading="lazy" className="h-24 w-40 shrink-0 rounded-lg object-cover" />
+              <img key={s.id} src={s.url} alt="" loading="lazy" className="h-[6.5rem] w-44 shrink-0 rounded-xl object-cover" />
             ))}
           </div>
         ) : (
@@ -221,19 +248,22 @@ export const WelcomeHub = () => {
   const visible = settings.widgetOrder.filter((w) => !settings.hiddenWidgets.includes(w));
 
   return (
-    <div className="mt-6 min-h-0 flex-1 overflow-y-auto px-[5vw] pb-10">
-      <div className="mb-4 flex items-end justify-between">
-        <h1 className="text-4xl font-light">
-          Welcome back{c.profile ? `, ${c.profile.display_name || c.profile.username}` : ""}
-        </h1>
+    <div className="console-fade-in-fast mt-5 min-h-0 flex-1 overflow-y-auto px-[5vw] pb-10">
+      <div className="mb-5 flex items-end justify-between">
+        <div>
+          <p className="mb-1 text-sm font-medium uppercase tracking-[0.2em] text-foreground/55">{new Date().toLocaleDateString([], { weekday: "long", day: "numeric", month: "long" })}</p>
+          <h1 className="text-5xl font-light">
+            Welcome back{c.profile ? `, ${c.profile.display_name || c.profile.username}` : ""}
+          </h1>
+        </div>
         <NavButton
           onClick={() => setEditing(true)}
-          className="rounded-full bg-foreground/10 px-6 py-2 text-base focus:bg-foreground focus:text-background"
+          className="rounded-full bg-foreground/10 px-6 py-2.5 text-base backdrop-blur-md focus:bg-foreground focus:text-background"
         >
           Customise hub
         </NavButton>
       </div>
-      <div className="grid grid-cols-2 gap-4 2xl:grid-cols-4">
+      <div className="grid grid-flow-dense auto-rows-[10.5rem] grid-cols-4 gap-4 p-1">
         {visible.map((w) => (
           <div key={w} className="contents">
             {widgets[w]}
@@ -265,7 +295,7 @@ const WidgetEditor = ({ onClose }: { onClose: () => void }) => {
   const round = "grid h-10 w-10 place-items-center rounded-full bg-foreground/10 focus:bg-foreground focus:text-background";
   return (
     <div className="fixed inset-0 z-[60] grid place-items-center bg-background/70 backdrop-blur-md">
-      <FocusScope onBack={onClose} className="max-h-[84vh] w-[38rem] overflow-y-auto rounded-2xl bg-background/90 p-6">
+      <FocusScope onBack={onClose} className="console-pop max-h-[84vh] w-[38rem] overflow-y-auto rounded-2xl bg-background/90 p-6 ring-1 ring-foreground/10">
         <h2 className="mb-4 text-2xl">Customise Welcome Hub</h2>
         <div className="space-y-2">
           {settings.widgetOrder.map((id, i) => {

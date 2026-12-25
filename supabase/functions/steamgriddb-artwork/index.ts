@@ -1,15 +1,32 @@
 // Square game artwork lookup through the SteamGridDB connection.
-// POST { title: string, steamAppId?: number } -> { ok: true, url, size } | { ok: false, reason }
+// POST { title, steamAppId?, extras? } -> { ok: true, url, size, candidates, hero?, logo? } | { ok: false, reason, candidates }
+// Candidates are quality-checked from their pixels; the first provider result is never taken blindly.
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { corsHeaders } from "npm:@supabase/supabase-js@2/cors";
 import { z } from "npm:zod@3";
-import { pickSquare, uniqueTitleMatch } from "./match.ts";
+import { decode } from "https://deno.land/x/imagescript@1.3.0/mod.ts";
+import { bestCandidate, pickHero, pickLogo, rankCandidates, squareCandidates, uniqueTitleMatch, type Candidate } from "./match.ts";
+import { inspectSquare } from "./quality.ts";
 
 const GATEWAY_URL = "https://connector-gateway.lovable.dev/udc_steamgriddb";
-const FILTER = "dimensions=512x512,1024x1024&types=static&nsfw=false&humor=false&epilepsy=false";
+const SAFE = "types=static&nsfw=false&humor=false&epilepsy=false";
+const FILTER = `dimensions=512x512,1024x1024&${SAFE}&limit=50`;
+/** Judge one candidate from its small preview; an unreadable preview stays "unchecked" and ranks below clean art. */
+async function inspect(candidate: Candidate): Promise<Candidate> {
+  try {
+    const response = await fetch(candidate.thumb, { signal: AbortSignal.timeout(6000) });
+    if (!response.ok) return candidate;
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    if (bytes.byteLength > 3 * 1024 * 1024) return candidate;
+    const image = await decode(bytes);
+    if (!("bitmap" in image) || image.width > 1200 || image.height > 1200) return candidate;
+    return { ...candidate, ...inspectSquare(image.bitmap, image.width, image.height) };
+  } catch { return candidate; }
+}
 const Body = z.object({
   title: z.string().trim().min(1).max(120),
   steamAppId: z.number().int().positive().max(2147483647).optional(),
+  extras: z.boolean().optional(),
 });
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, "Content-Type": "application/json" } });
@@ -34,7 +51,7 @@ Deno.serve(async (req) => {
 
     const parsed = Body.safeParse(await req.json().catch(() => null));
     if (!parsed.success) return json({ error: "Invalid request", fields: parsed.error.flatten().fieldErrors }, 400);
-    const { title, steamAppId } = parsed.data;
+    const { title, steamAppId, extras } = parsed.data;
 
     // 404 means "no such game here", an answer rather than a failure.
     const provider = async (path: string) => {
@@ -56,17 +73,23 @@ Deno.serve(async (req) => {
       return body.data as unknown[];
     };
 
-    let grids: unknown[] | undefined;
-    if (steamAppId) {
-      grids = await provider(`/grids/steam/${steamAppId}?${FILTER}`);
-    } else {
+    let scope: string;
+    if (steamAppId) scope = `steam/${steamAppId}`;
+    else {
       const results = await provider(`/search/autocomplete/${encodeURIComponent(title)}`);
       const gameId = uniqueTitleMatch(title, (results ?? []) as never[]);
-      if (!gameId) return json({ ok: false, reason: "no-unique-match" });
-      grids = await provider(`/grids/game/${gameId}?${FILTER}`);
+      if (!gameId) return json({ ok: false, reason: "no-unique-match", candidates: [] });
+      scope = `game/${gameId}`;
     }
-    const square = pickSquare((grids ?? []) as never[]);
-    return square ? json({ ok: true, ...square }) : json({ ok: false, reason: "no-square-artwork" });
+    const [grids, heroes, logos] = await Promise.all([
+      provider(`/grids/${scope}?${FILTER}`),
+      extras ? provider(`/heroes/${scope}?${SAFE}`).catch(() => undefined) : undefined,
+      extras ? provider(`/logos/${scope}?${SAFE}`).catch(() => undefined) : undefined,
+    ]);
+    const candidates = rankCandidates(await Promise.all(squareCandidates((grids ?? []) as never[]).map(inspect)));
+    const best = bestCandidate(candidates);
+    const more = { candidates, hero: pickHero((heroes ?? []) as never[]), logo: pickLogo((logos ?? []) as never[]) };
+    return best ? json({ ok: true, url: best.url, size: best.size, ...more }) : json({ ok: false, reason: candidates.length ? "no-suitable-artwork" : "no-square-artwork", ...more });
   } catch (error) {
     if (error instanceof ProviderError) {
       console.error(`${error.message}: ${error.details}`);

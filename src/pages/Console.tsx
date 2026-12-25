@@ -139,20 +139,25 @@ const LaunchTransition = () => {
   }, [game]);
   if (!game) return null;
   const custom = c.customs[game.id] ?? {};
+  const art = artworkFor(game, custom);
   return (
-    <FocusScope onBack={c.cancelLaunch} className="console-fade-in-fast fixed inset-0 z-[80] grid place-items-center bg-background" role="status" aria-label="Launching game">
-      <div className="console-launch-reveal absolute inset-0 opacity-80" style={{ "--launch-origin": origin } as React.CSSProperties}>
-        <Art slot="background" sources={artworkFor(game, custom).background} alt="" eager className="h-full w-full object-cover" />
+    <FocusScope onBack={c.cancelLaunch} className="console-fade-in-fast fixed inset-0 z-[80] overflow-hidden bg-background" role="status" aria-label="Launching game">
+      {/* The selected tile opens into the game's own key art, which keeps slowly pushing in until the game takes over. */}
+      <div className="console-launch-reveal absolute inset-0" style={{ "--launch-origin": origin } as React.CSSProperties}>
+        <Art slot="background" sources={art.background} alt="" eager className="console-launch-push h-full w-full object-cover" />
       </div>
-      <div className="absolute inset-0 bg-gradient-to-t from-background via-background/40 to-background/70" />
-      <div className="relative text-center">
-        <Art slot="logo" sources={artworkFor(game, custom).logo} alt="" eager className="mx-auto max-h-40 max-w-[70vw] object-contain">
-          <h1 className="text-7xl font-light">{titleOf(game, custom)}</h1>
+      <div className="absolute inset-0 bg-gradient-to-r from-background/80 via-background/20 to-transparent" aria-hidden="true" />
+      <div className="absolute inset-x-0 bottom-0 h-1/2 bg-gradient-to-t from-background/90 to-transparent" aria-hidden="true" />
+      <div className="console-launch-title absolute bottom-[11vh] left-[6vw] max-w-[44vw]">
+        <Art slot="logo" sources={art.logo} alt={titleOf(game, custom)} eager className="max-h-[22vh] max-w-full object-contain object-left drop-shadow-[0_0.5rem_2rem_hsl(var(--background)/0.85)]">
+          <h1 className="text-7xl font-light leading-tight">{titleOf(game, custom)}</h1>
         </Art>
-        <p className="mt-8 text-sm uppercase tracking-[0.28em] text-foreground/60">Preparing your game</p>
-        <div className="mx-auto mt-5 h-px w-40 overflow-hidden bg-foreground/10"><div className="console-launch-pulse h-full w-1/3 bg-foreground/50" /></div>
+        <div className="console-launch-beat mt-8 h-0.5 w-16 rounded-full bg-foreground/80" aria-hidden="true" />
       </div>
-      <NavButton navDefault aria-label="Return to Console" onClick={c.cancelLaunch} className="absolute bottom-[5vh] rounded-md border border-foreground/20 px-6 py-3 text-sm text-foreground/65 focus:bg-foreground/10 focus:text-foreground focus:shadow-none">Return to Console</NavButton>
+      <NavButton navDefault aria-label="Return to Console" onClick={c.cancelLaunch} className="absolute bottom-[5vh] right-[5vw] flex items-center gap-2 rounded-full px-3 py-2 text-base text-foreground/60 focus:text-foreground/90 focus:shadow-none">
+        <Glyph action="back" />
+        Cancel
+      </NavButton>
     </FocusScope>
   );
 };
@@ -233,6 +238,12 @@ const Shell = () => {
     void window.rubix?.console?.overlayMode?.(true);
     return () => { void window.rubix?.console?.overlayMode?.(false); };
   }, [nativeOverlay]);
+  // A still of the game, captured by the desktop app just before Console covers it. Held in memory only.
+  const [frame, setFrame] = useState<string | null>(null);
+  useEffect(() => window.rubix?.console?.onOverlayFrame?.((data) => setFrame(typeof data === "string" && data.startsWith("data:image/") ? data : null)), []);
+  useEffect(() => {
+    if (!nativeOverlay) setFrame(null);
+  }, [nativeOverlay]);
   const top = c.views[c.views.length - 1];
   const hideCursor = settings.hideCursor && pad.lastInput === "pad";
 
@@ -249,7 +260,7 @@ const Shell = () => {
       <FocusScope className={cn("relative flex h-full flex-col transition-opacity duration-200", (top || c.controlCentre) && "invisible", c.launching && "pointer-events-none opacity-0 scale-[0.98]")}>
         <SectionSwitcher />
         <TopBar />
-        <main className="relative min-h-0 flex-1">
+        <main key={c.section} className="console-fade-in-fast relative min-h-0 flex-1">
           {c.section === "games" && (c.games.length === 0 && c.homeTile !== "welcome" ? <EmptyLibrary /> : <Home />)}
           {c.section === "media" && <Media />}
           {c.section === "search" && <Search />}
@@ -267,7 +278,7 @@ const Shell = () => {
           </div>
         );
       })}
-      {c.controlCentre && <ControlCentre />}
+      {c.controlCentre && <ControlCentre frame={nativeOverlay ? frame : null} />}
       <LaunchTransition />
       {startup && (
         <Startup

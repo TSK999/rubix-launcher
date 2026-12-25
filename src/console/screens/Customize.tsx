@@ -1,4 +1,4 @@
-import { cacheArtwork } from "../artwork";
+import { cacheArtwork, coverCandidates, type CoverCandidate } from "../artwork";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Pause, Play } from "lucide-react";
@@ -16,6 +16,8 @@ const EMPTY_TRACK: Soundtrack = { src: "", start: 0, volume: 0.8, loop: true, al
 const describe = (ref?: string, label?: string) =>
   !ref ? "Automatic" : ref.startsWith("file:") ? (label ?? "Uploaded file") : ref.replace(/^https?:\/\//, "").slice(0, 34);
 
+const COVER_LABEL: Record<CoverCandidate["quality"], string> = { clean: "Recommended", plain: "Plain", unchecked: "Not checked", rejected: "Not recommended" };
+
 type Prompt = { title: string; initial: string; placeholder?: string; apply: (v: string) => void };
 
 export const Customize = ({ id }: { id: string }) => {
@@ -27,6 +29,7 @@ export const Customize = ({ id }: { id: string }) => {
   const [artVersion, setArtVersion] = useState(0);
   const [refreshingArt, setRefreshingArt] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [covers, setCovers] = useState<CoverCandidate[] | "loading" | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const fileTarget = useRef<{ accept: string; apply: (ref: string, name: string) => void; audio?: boolean } | null>(null);
@@ -184,6 +187,41 @@ export const Customize = ({ id }: { id: string }) => {
           onClick={() => setPrompt({ title: "Display name", initial: custom.displayName ?? game.title, apply: (v) => set({ displayName: v === game.title ? undefined : v }) })}
         />
         {imageRows("Cover artwork", "cover")}
+        <ActionRow
+          label="Choose cover from SteamGridDB"
+          hint="Shows every square cover found for this game. Your choice is kept until you reset it."
+          value={covers === "loading" ? "Searching…" : Array.isArray(covers) ? `${covers.length} found` : undefined}
+          disabled={covers === "loading"}
+          onClick={() => {
+            setCovers("loading");
+            void coverCandidates(game).then((list) => {
+              setCovers(list ?? null);
+              if (!list) toast("Covers couldn't be loaded. Sign in and check your connection.");
+              else if (!list.length) toast("No square covers were found for this game.");
+            });
+          }}
+        />
+        {Array.isArray(covers) && covers.length > 0 && (
+          <div className="flex gap-4 overflow-x-auto p-2" data-nav-row="">
+            {covers.map((cover) => (
+              <NavButton
+                key={cover.url}
+                aria-label={`Use this ${cover.size} pixel cover${cover.quality === "rejected" ? ", not recommended" : ""}`}
+                aria-pressed={custom.cover === cover.url}
+                onClick={() => {
+                  set({ cover: cover.url, coverCropX: undefined, coverCropY: undefined });
+                  toast.success("Cover updated");
+                }}
+                className={cn("w-36 shrink-0 overflow-hidden rounded-xl bg-foreground/10 text-left", custom.cover === cover.url && "ring-2 ring-primary")}
+              >
+                <img src={cover.thumb} alt="" loading="lazy" draggable={false} className="aspect-square w-full object-cover" />
+                <span className="block px-3 py-2 text-xs text-foreground/70">
+                  {cover.size}px · {COVER_LABEL[cover.quality]}
+                </span>
+              </NavButton>
+            ))}
+          </div>
+        )}
         <StepperRow label="Cover crop horizontal" display={`${custom.coverCropX ?? 50}%`} onStep={d => set({ coverCropX: Math.max(0, Math.min(100, (custom.coverCropX ?? 50) + d * 10)) })} />
         <StepperRow label="Cover crop vertical" display={`${custom.coverCropY ?? 50}%`} onStep={d => set({ coverCropY: Math.max(0, Math.min(100, (custom.coverCropY ?? 50) + d * 10)) })} />
         {imageRows("Fullscreen background", "background")}

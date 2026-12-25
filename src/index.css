@@ -850,6 +850,19 @@ All colors MUST be HSL.
     to { clip-path: inset(0 round 0); transform: scale(1); }
   }
   @keyframes console-launch-pulse { 0%,100% { transform: translateX(-100%); } 50% { transform: translateX(300%); } }
+  @keyframes console-pop { from { opacity: 0; transform: translateY(0.75rem) scale(0.98); } to { opacity: 1; transform: none; } }
+  @keyframes console-launch-push { from { transform: scale(1.02); } to { transform: scale(1.12); } }
+  @keyframes console-launch-title { from { opacity: 0; transform: translateY(1.25rem); } to { opacity: 1; transform: none; } }
+  @keyframes console-launch-beat { 0%, 100% { opacity: 0.25; } 50% { opacity: 1; } }
+  .console-pop { animation: console-pop 0.22s cubic-bezier(0.22, 1, 0.36, 1) both; }
+  .console-launch-push { animation: console-launch-push 24s linear both; will-change: transform; }
+  .console-launch-title { animation: console-launch-title 0.7s cubic-bezier(0.22, 1, 0.36, 1) 0.45s both; }
+  .console-launch-beat { animation: console-launch-beat 1.8s ease-in-out infinite; }
+  /* Console surfaces scroll with the controller; scrollbars are never drawn. */
+  .console-root, .console-root * { scrollbar-width: none; }
+  .console-root *::-webkit-scrollbar { display: none; }
+  /* The Control Centre overlay window is transparent: nothing of the launcher is painted behind it. */
+  html[data-console-overlay="1"], html[data-console-overlay="1"] body, html[data-console-overlay="1"] #root { background: transparent !important; }
   .console-launch-reveal { animation: console-launch-reveal .65s cubic-bezier(.22,1,.36,1) both; }
   .console-launch-pulse { animation: console-launch-pulse 2.5s ease-in-out infinite; }
   body[data-console-launching="1"] [data-sonner-toaster],

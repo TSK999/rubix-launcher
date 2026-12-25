@@ -11,8 +11,8 @@ function fixture() {
   const window = { webContents: wc };
   const processPath = 'C:\\Games\\Game.exe';
   const script = readFileSync('electron/console-sessions.cjs', 'utf8');
-  const electron = { app: { getPath: () => '/test-user' }, ipcMain: { handle: (name: string, fn: any) => handlers.set(name, fn) }, screen: { getDisplayMatching: () => ({workArea:{x:0,y:0,width:1280,height:720}}) } };
-  const sandbox = { module: { exports: {} as any }, process: { platform: 'win32' }, Buffer, setInterval: () => ({ unref() {} }), clearInterval() {}, __dirname: '/electron', require: (name: string) => {
+  const electron = { app: { getPath: () => '/test-user' }, ipcMain: { handle: (name: string, fn: any) => handlers.set(name, fn) }, screen: { getDisplayMatching: () => ({id:1,size:{width:1280,height:720},workArea:{x:0,y:0,width:1280,height:720}}) }, desktopCapturer: { getSources: async () => [{ display_id: '1', thumbnail: { isEmpty: () => false, toJPEG: () => Buffer.from('frame') } }] } };
+  const sandbox = { module: { exports: {} as any }, process: { platform: 'win32' }, Buffer, setTimeout, setInterval: () => ({ unref() {} }), clearInterval() {}, __dirname: '/electron', require: (name: string) => {
     if (name === './console-steam-paths.cjs') return async () => [{ appId: 123, directory: 'C:\\Games' }];
     if (name === 'electron') return electron;
     if (name === 'node:path') return path;
@@ -91,10 +91,10 @@ function nativeFixture() {
   const geometry: string[] = [];
   let listener: (e: any) => void = () => {};
   const wc = { send: (name: string) => sent.push(name) };
-  const window = { webContents: wc, isDestroyed: () => false, isMinimized: () => false, show() { geometry.push("show"); }, focus() { geometry.push("focus"); }, getBounds: () => ({x:0,y:0,width:1280,height:720}), isFullScreen: () => true, isMaximized: () => false, setFullScreen: (v: boolean) => geometry.push(`fullscreen:${v}`), setBounds: () => geometry.push("bounds"), setAlwaysOnTop: (v: boolean) => geometry.push(`top:${v}`), getNativeWindowHandle: () => { const b = Buffer.alloc(8); b.writeBigUInt64LE(4242n); return b; } };
+  const window = { webContents: wc, isDestroyed: () => false, isFocused: () => false, isMinimized: () => false, show() { geometry.push("show"); }, focus() { geometry.push("focus"); }, getBounds: () => ({x:0,y:0,width:1280,height:720}), isFullScreen: () => true, isMaximized: () => false, setFullScreen: (v: boolean) => geometry.push(`fullscreen:${v}`), setBounds: () => geometry.push("bounds"), setAlwaysOnTop: (v: boolean) => geometry.push(`top:${v}`), getNativeWindowHandle: () => { const b = Buffer.alloc(8); b.writeBigUInt64LE(4242n); return b; } };
   const native = { available: true, on: (fn: any) => { listener = fn; }, request: async (cmd: string, args: any) => { requests.push({ cmd, ...args }); return cmd === 'focus' ? { ok: true } : cmd === 'battery' ? { ok: true, dualsense: [{ percent: 70, charging: false, bluetooth: true }] } : { ok: true, running: true }; } };
-  const electron = { app: { getPath: () => '/test-user' }, ipcMain: { handle: (name: string, fn: any) => handlers.set(name, fn) }, screen: { getDisplayMatching: () => ({workArea:{x:0,y:0,width:1280,height:720}}) } };
-  const sandbox = { module: { exports: {} as any }, process: { platform: 'win32' }, Buffer, setInterval: () => ({ unref() {} }), clearInterval() {}, __dirname: '/electron', require: (name: string) => {
+  const electron = { app: { getPath: () => '/test-user' }, ipcMain: { handle: (name: string, fn: any) => handlers.set(name, fn) }, screen: { getDisplayMatching: () => ({id:1,size:{width:1280,height:720},workArea:{x:0,y:0,width:1280,height:720}}) }, desktopCapturer: { getSources: async () => [{ display_id: '1', thumbnail: { isEmpty: () => false, toJPEG: () => Buffer.from('frame') } }] } };
+  const sandbox = { module: { exports: {} as any }, process: { platform: 'win32' }, Buffer, setTimeout, setInterval: () => ({ unref() {} }), clearInterval() {}, __dirname: '/electron', require: (name: string) => {
     if (name === './console-steam-paths.cjs') return async () => [{ appId: 123, directory: 'C:\\Games' }];
     if (name === 'electron') return electron;
     if (name === 'node:path') return path;
@@ -151,14 +151,18 @@ describe('native game services IPC', () => {
     expect(f.requests).toEqual([]);
     expect((await f.invoke('console:home-watch', 'yes')).ok).toBe(false);
   });
-  it('shrinks the gameplay overlay before showing Launcher and never navigates Home on PS', async () => {
+  it('captures the game, then covers the whole screen without a window frame, and never navigates Home on PS', async () => {
     const f = nativeFixture(); await f.invoke('console:sessions', [{id:'g',exePath:exe}]);
     f.emit({event:'home'});
-    expect(f.geometry).toEqual(['fullscreen:false','bounds','top:true','show','focus']);
+    f.emit({event:'home'}); // the same press reported twice while the frame is being taken
+    expect(f.geometry).toEqual([]); // nothing covers the game before its frame exists
+    await new Promise(r => setTimeout(r, 0));
+    expect(f.geometry).toEqual(['top:true','show','focus']); // already fullscreen: no resize, no strip
+    expect(f.sent).toEqual(['console:overlay-frame','console:overlay-shortcut']);
     f.emit({event:'home'}); expect(f.geometry.filter(x=>x==='show')).toHaveLength(1);
-    expect(f.sent).toEqual(['console:overlay-shortcut','console:overlay-shortcut']);
+    expect(f.sent).toEqual(['console:overlay-frame','console:overlay-shortcut','console:overlay-shortcut']);
     await f.invoke('console:overlay-mode',false);
-    expect(f.geometry.slice(-3)).toEqual(['top:false','bounds','fullscreen:true']);
+    expect(f.geometry.slice(-1)).toEqual(['top:false']);
   });
   it('adds DualSense battery readings to the controller list', async () => {
     const f = nativeFixture();

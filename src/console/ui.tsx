@@ -322,25 +322,36 @@ const KeyboardBody = ({
   );
 };
 
-/** Small list menu that takes over focus until dismissed. */
+export type MenuItem = { label: string; onSelect: () => void; danger?: boolean; icon?: ReactNode; hint?: string };
+
+/** Console options menu: slides in beside the selection and owns focus until dismissed. */
 export const ContextMenu = ({
   title,
+  subtitle,
   items,
   onClose,
 }: {
   title: string;
-  items: { label: string; onSelect: () => void; danger?: boolean }[];
+  subtitle?: string;
+  items: MenuItem[];
   onClose: () => void;
 }) => (
-  <div className="fixed inset-0 z-[65] bg-background/50" onClick={onClose}>
+  <div className="console-fade-in-fast fixed inset-0 z-[65] bg-gradient-to-r from-background/85 via-background/45 to-background/20" onClick={onClose}>
     <FocusScope
       onBack={onClose}
-      className={cn("absolute right-[6vw] top-1/2 w-80 -translate-y-1/2 rounded-xl p-3 shadow-2xl", "bg-background/90 backdrop-blur-2xl")}
+      role="menu"
+      aria-label={title}
+      className="console-pop absolute bottom-[9vh] left-[5vw] w-[24rem] rounded-2xl bg-background/80 p-3 shadow-[0_1.5rem_4rem_hsl(var(--background)/0.7)] ring-1 ring-foreground/10 backdrop-blur-2xl"
     >
-      <p className="px-4 pb-2 pt-1 text-sm text-foreground/55">{title}</p>
+      <div className="px-4 pb-3 pt-2">
+        <p className="truncate text-xl font-medium">{title}</p>
+        {subtitle && <p className="mt-0.5 truncate text-sm text-foreground/55">{subtitle}</p>}
+      </div>
+      <div className="mb-2 h-px bg-foreground/10" />
       {items.map((item, i) => (
         <NavButton
           key={item.label}
+          role="menuitem"
           navDefault={i === 0}
           onClick={(e) => {
             e.stopPropagation();
@@ -348,13 +359,16 @@ export const ContextMenu = ({
             item.onSelect();
           }}
           className={cn(
-            "block w-full rounded-lg px-4 py-3 text-left text-lg focus:bg-foreground focus:text-background",
+            "group flex w-full items-center gap-4 rounded-xl px-4 py-3 text-left text-lg focus:bg-foreground focus:text-background focus:shadow-none",
             item.danger && "text-destructive",
           )}
         >
-          {item.label}
+          {item.icon && <span className="grid h-6 w-6 shrink-0 place-items-center opacity-80 [&>svg]:h-5 [&>svg]:w-5">{item.icon}</span>}
+          <span className="min-w-0 flex-1 truncate">{item.label}</span>
+          {item.hint && <span className="shrink-0 text-sm opacity-60">{item.hint}</span>}
         </NavButton>
       ))}
+      <Hints className="mt-2 border-t border-foreground/10 px-4 pb-1 pt-3" items={[{ action: "confirm", label: "Select" }, { action: "back", label: "Close" }]} />
     </FocusScope>
   </div>
 );

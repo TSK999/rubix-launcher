@@ -97,6 +97,7 @@ declare global {
         closeGame?: (payload: { exePath?: string }) => Promise<{ ok: boolean; error?: string }>;
         controllerBattery?: () => Promise<{ ok: boolean; error?: string; controllers?: { index: number; wired: boolean; level: string }[]; dualsense?: { percent: number; charging: boolean; bluetooth: boolean }[] }>;
         overlayMode?: (open: boolean) => Promise<{ ok: boolean }>;
+        onOverlayFrame?: (cb: (dataUrl: string | null) => void) => () => void;
         gameStatus?: (payload: { exePath?: string }) => Promise<import("@/console/native").GameNativeStatus>;
         pauseGame?: (payload: { exePath?: string }) => Promise<{ ok: boolean; error?: string }>;
         unpauseGame?: (payload: { exePath?: string }) => Promise<{ ok: boolean; error?: string }>;

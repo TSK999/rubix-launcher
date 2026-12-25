@@ -2,7 +2,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
 const { execFile } = require('node:child_process');
-const { app, ipcMain, screen } = require('electron');
+const { app, ipcMain, screen, desktopCapturer } = require('electron');
 const isWin = process.platform === 'win32';
 const validPath = p => typeof p === 'string' && p.length <= 2048 && path.win32.isAbsolute(p) && /\.exe$/i.test(p) && !p.startsWith('\\\\');
 function windows(action, paths = []) {
@@ -25,20 +25,42 @@ module.exports = function register(getWindow, native = noNative) {
     return handler(e, ...args);
   });
   let allowed = new Set();
-  let bounds = null, fullscreen = false, maximized = false;
+  let bounds = null, fullscreen = false, maximized = false, opening = null;
+  // A still of the screen as it is right now, taken before Launcher covers the game, so the Control Centre
+  // sits over the game instead of the launcher background. Kept in memory and sent only to the main window.
+  const captureFrame = async (w, display) => {
+    if (!desktopCapturer || w.isFocused()) return null; // Launcher itself is in front: there is no game to show.
+    try {
+      const scale = Math.min(1, 1920 / display.size.width);
+      const size = { width: Math.round(display.size.width * scale), height: Math.round(display.size.height * scale) };
+      const sources = await Promise.race([
+        desktopCapturer.getSources({ types: ['screen'], thumbnailSize: size }),
+        new Promise(resolve => setTimeout(() => resolve([]), 700)),
+      ]);
+      const source = sources.find(s => String(s.display_id) === String(display.id)) || sources[0];
+      if (!source || source.thumbnail.isEmpty()) return null;
+      return `data:image/jpeg;base64,${source.thumbnail.toJPEG(82).toString('base64')}`;
+    } catch { return null; }
+  };
+  // The overlay is the main window, full screen (so no title bar or frame) and above the game.
   const setOverlay = value => {
     const w = getWindow();
     if (!w || w.isDestroyed() || typeof value !== 'boolean') return { ok: false };
     if (value && !bounds) {
       bounds = w.getBounds(); fullscreen = w.isFullScreen(); maximized = w.isMaximized();
-      const area = screen.getDisplayMatching(bounds).workArea;
-      w.setFullScreen(false); if (maximized) w.unmaximize();
-      const height = Math.min(560, area.height);
-      w.setBounds({ x: area.x, y: area.y + area.height - height, width: area.width, height });
-      w.setAlwaysOnTop(true, 'floating'); if (w.isMinimized()) w.restore(); w.show(); w.focus();
+      const display = screen.getDisplayMatching(bounds);
+      opening = captureFrame(w, display).then(frame => {
+        opening = null;
+        if (!bounds || w.isDestroyed()) return; // closed again while the frame was being taken
+        w.webContents.send('console:overlay-frame', frame);
+        w.setAlwaysOnTop(true, 'floating'); if (w.isMinimized()) w.restore();
+        if (!w.isFullScreen()) w.setFullScreen(true);
+        w.show(); w.focus();
+      });
     } else if (!value && bounds) {
-      w.setAlwaysOnTop(false); w.setBounds(bounds); bounds = null;
-      if (maximized) w.maximize(); if (fullscreen) w.setFullScreen(true);
+      w.setAlwaysOnTop(false);
+      if (!fullscreen) { w.setFullScreen(false); w.setBounds(bounds); if (maximized) w.maximize(); }
+      bounds = null;
     }
     return { ok: true };
   };
@@ -132,16 +154,16 @@ module.exports = function register(getWindow, native = noNative) {
   handle('console:unpause-game', (_e, p) => game('unpause', p));
   handle('console:game-volume', (_e, p) => typeof p?.value === 'number' && p.value >= 0 && p.value <= 1 ? game('volume', p, { value: Math.round(p.value * 100) / 100 }) : { ok: false, error: 'Invalid volume.' });
   handle('console:home-watch', (_e, on) => typeof on === 'boolean' ? native.request('home', { on }) : { ok: false, error: 'Invalid value.' });
-  // Configure the small overlay BEFORE showing/focusing the fullscreen launcher.
-  const openOverlay = () => {
+  // Capture the game and raise the window BEFORE the renderer is told to open the Control Centre.
+  const openOverlay = async () => {
     const w = getWindow();
-    if (!w || w.isDestroyed()) return;
+    if (!w || w.isDestroyed() || opening) return; // a second press while opening is the same press
     const wasOpen = !!bounds;
-    if (!wasOpen && Object.values(sessions).some(s => s.running)) setOverlay(true);
+    if (!wasOpen && Object.values(sessions).some(s => s.running)) { setOverlay(true); await opening; }
     else if (!wasOpen) { if (w.isMinimized()) w.restore(); w.show(); w.focus(); }
-    w.webContents.send('console:overlay-shortcut');
+    if (!w.isDestroyed()) w.webContents.send('console:overlay-shortcut');
   };
-  native.on(event => { if (event.event === 'home') openOverlay(); });
+  native.on(event => { if (event.event === 'home') void openOverlay(); });
   handle('console:overlay-mode', (_e, value) => setOverlay(value));
   return { openOverlay };
 };
