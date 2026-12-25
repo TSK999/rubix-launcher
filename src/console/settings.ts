@@ -72,6 +72,8 @@ export type ConsoleSettings = {
   uiScale: number; // 0.8..1.3
   minimizeOnLaunch: boolean;
   startupSequence: boolean;
+  /** Maximum live games; reaching it blocks new launches, never closes games. */
+  sessionLimit: number;
   glyphs: "auto" | "playstation" | "xbox";
   /** Keyboard key that opens the Control Centre (system Home buttons can't be captured). */
   controlCentreKey: string;
@@ -99,6 +101,7 @@ export const DEFAULT_SETTINGS: ConsoleSettings = {
   uiScale: 1,
   minimizeOnLaunch: false,
   startupSequence: true,
+  sessionLimit: 3,
   glyphs: "auto",
   controlCentreKey: "F1",
   overlayShortcut: "Control+Shift+H",
@@ -114,6 +117,7 @@ const read = (): ConsoleSettings => {
   try {
     const raw = JSON.parse(localStorage.getItem(KEY) || "{}");
     const merged = { ...DEFAULT_SETTINGS, ...raw } as ConsoleSettings;
+    merged.sessionLimit = Number.isInteger(merged.sessionLimit) ? Math.max(1, Math.min(8, merged.sessionLimit)) : 3;
     // Keep widgets added in later versions reachable.
     const missing = DEFAULT_SETTINGS.widgetOrder.filter((w) => !merged.widgetOrder.includes(w));
     merged.widgetOrder = [...merged.widgetOrder, ...missing];

@@ -43,7 +43,7 @@ export const Details = ({ id }: { id: string }) => {
 
   return (
     <FocusScope onBack={c.closeView} className="console-fade-in-fast absolute inset-0 z-30 overflow-y-auto px-[5vw] pb-16 pt-[20vh]">
-      <Art sources={art.logo} alt={title} eager className="mb-6 max-h-40 max-w-[30rem] object-contain object-left">
+      <Art slot="logo" sources={art.logo} alt={title} eager className="mb-6 max-h-40 w-full max-w-[30rem] object-contain object-left">
         <h1 className="mb-5 text-7xl font-light leading-tight">{title}</h1>
       </Art>
       <p className="mb-2 text-lg text-foreground/70">

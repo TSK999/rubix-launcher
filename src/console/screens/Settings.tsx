@@ -290,6 +290,7 @@ export const Settings = () => {
           <Unavailable>Drive space needs the Rubix desktop app.</Unavailable>
         )}
         <InfoRow label="Games in library" value={c.games.length} />
+        <StepperRow label="Active-session limit" hint="Blocks new launches at this limit; never closes or suspends a game" display={String(s.sessionLimit)} onStep={d => updateSettings({ sessionLimit: Math.max(1, Math.min(8, s.sessionLimit + d)) })} />
       </>
     ),
     Startup: (

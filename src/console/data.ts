@@ -51,27 +51,23 @@ export const useLibraryGames = () => useSyncExternalStore(subscribeGames, readGa
 
 // ---- Artwork ----
 
-const steamArt = (id: number, file: string) => `https://cdn.akamai.steamstatic.com/steam/apps/${id}/${file}`;
-
-/** Ordered artwork candidates; the first that loads is shown. */
-export const artworkFor = (g: Game, c: GameCustomization) => {
-  const list = (...xs: (string | undefined)[]) => xs.filter((x): x is string => !!x);
-  return {
-    cover: list(c.cover, g.steamAppId ? steamArt(g.steamAppId, "library_600x900.jpg") : undefined, g.cover),
-    background: list(c.background, g.steamAppId ? steamArt(g.steamAppId, "library_hero.jpg") : undefined, c.cover, g.cover),
-    logo: list(c.logo, g.steamAppId ? steamArt(g.steamAppId, "logo.png") : undefined),
-  };
-};
+export { artworkFor } from "./artwork";
+import { cacheArtwork, cachedArtwork } from "./artwork";
 
 export const titleOf = (g: Game, c: GameCustomization) => c.displayName?.trim() || g.title;
 
 /** Resolves an uploaded-file reference (or plain URL) to something loadable. */
 export const useMediaUrl = (ref?: string) => {
-  const [url, setUrl] = useState<string | undefined>(ref && !ref.startsWith("file:") ? ref : undefined);
+  const nativeSteam = (r?: string) => !!window.rubix?.console?.artworkGet && !!r?.startsWith("https://cdn.akamai.steamstatic.com/steam/apps/");
+  const [url, setUrl] = useState<string | undefined>(ref && !ref.startsWith("file:") ? cachedArtwork(ref) ?? (nativeSteam(ref) ? undefined : ref) : undefined);
   useEffect(() => {
     let live = true;
     if (!ref) return setUrl(undefined);
-    if (!ref.startsWith("file:")) return setUrl(ref);
+    if (!ref.startsWith("file:")) {
+      setUrl(cachedArtwork(ref) ?? (nativeSteam(ref) ? undefined : ref));
+      void cacheArtwork(ref).then(u => { if (live) setUrl(u ?? (nativeSteam(ref) ? "data:image/png;base64," : ref)); });
+      return () => { live = false; };
+    }
     setUrl(undefined);
     resolveMediaUrl(ref).then(
       (u) => live && setUrl(u),

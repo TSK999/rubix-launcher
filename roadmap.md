@@ -6,7 +6,7 @@
 - [x] Launcher 87 tests, Player 174 tests, six signed-in browser checks and production-assets startup comparison; no Windows claims.
 - [x] Build corrected Launcher Windows EXE installer; inspect packaged native/persistence/Player modules.
 - [x] Player final Windows cross-build and corrected EXE installer completed; source archive and evidence report saved.
-- [ ] Recover real user data / identify failed installer: requires user's Windows profile and installer answer; never request account session files.
+- [x] User confirmed library intact; installer filename was skipped and will not be asked again.
 - [ ] Real populated 1.9.0 → 1.9.1 Windows upgrade, Electron cold/warm timings and physical controller/Player/audio/focus/native checks: Windows machine unavailable here.
 - [ ] Apply/publish Player changes to TSK999/Rubix-player-IOS: source delivered, remote write access not available.
 
@@ -15,6 +15,20 @@
 - [x] Launcher login gate reviewed: unchanged since 1.9.0, restores stored session, otherwise /login; stale signed-out result fixed; 3 gate tests added (90 tests pass).
 - [x] New installers: RUBIX-Launcher-Setup-1.9.1-startup-fix.exe, Rubix-Player-Setup-0.5.1-startup-fix-2.exe.
 - [x] Login P0: accepted sign-ins looked failed because every data request returned 504 from 00:57 to 01:08 UTC. Cause: `player_save_preferences` raised SQLSTATE 40001, which the Data API retries forever, exhausting its pool once the fixed Player started. Function now raises PT409; timeouts stopped; Player accepts PT409 (175 tests); packaged Launcher run here: fresh login, sign-out/in twice, restart with session, expired session → login with library kept.
-- [ ] Windows run of both installers, Player↔Launcher commands, controllers, audio: needs the user's machine.
-- [ ] Lost library recovery: needs a copy of the affected Windows profile folder.
+- [x] User confirmed the repaired Player opens, Launcher login works and library is intact on Windows.
+- [ ] Full Windows upgrade/controller/audio/command matrix remains unverified.
+- [x] User confirmed library intact after the repairs; no destructive recovery performed.
 - [ ] Player source still not pushed to TSK999/Rubix-player-IOS (no write access).
+
+# 1.9.2 Console refinement release candidate
+- [x] Baseline ef3867e: 90 tests pass, production build succeeds; preserve identity, storage, auth and Player protocol.
+- [x] Artwork: verified Steam candidates, deferred bounded local cache, proportion-safe tiles across all shared paths and manual Steam alternative selection.
+- [x] Sessions: authoritative reconciliation, process identity, window responsiveness/memory, limits/warnings, explicit close and resume; suspension remains disabled.
+- [x] Launch: responsive-window readiness, one-shot handoff, bounded failure/escape, immediate live resume, no duplicate URI launch; Steam-only sessions retain monitoring.
+- [x] Media: compact side queue, SVG indicators, real catalogue Back/focus restoration, paged browsing and interpolated playback timeline; wire protocol untouched.
+- [x] 105 tests pass; seven running-app checks with simulated native responses; production build and NSIS integrity pass; candidate/report saved.
+- [ ] Performance gate: final warm-browser median 218.9 → 250.9 ms and JS heap 10.00 → 11.06 MB (5 samples, noisy); real Windows comparison and any reproducible slowdown unresolved.
+- [ ] Windows/hardware release gate: populated upgrade, audio, controller, real process/window readiness and focus; machine unavailable here.
+
+- [ ] Broader artwork discovery: verified square assets/transparent logos beyond accessible Steam candidates need an authorised provider connection or supplied official artwork; no keys or assets invented.
+- [ ] Game-specific launch readiness for launcher-managed titles/splash distinction needs real executable mappings and Windows evidence; generic visible/responding window checks are not game-specific proof.

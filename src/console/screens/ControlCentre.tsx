@@ -1,3 +1,4 @@
+import { sessionWarnings } from "../sessions";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { PlayerControls } from "./PlayerControls";
@@ -15,7 +16,7 @@ import { FocusScope, Hints, NavButton } from "../Focus";
 import { usePad } from "../input";
 import { formatVram, inputIsolation, pauseState, stepVolume, useGameNative } from "../native";
 import { ALL_SHORTCUTS, updateSettings, useConsoleSettings, type ShortcutId } from "../settings";
-import { artworkFor, timeAgo, titleOf, usePlayerHistory, useUpdater } from "../data";
+import { artworkFor, formatBytes, timeAgo, titleOf, usePlayerHistory, useUpdater } from "../data";
 import { ActionRow, Art, InfoRow, StepperRow, ToggleRow, Unavailable } from "../ui";
 import { openSpotifyApp, useSpotifyControls } from "./Media";
 import { SystemVolumeRow, useFullscreen } from "./Settings";
@@ -57,6 +58,8 @@ export const ControlCentre = () => {
   const battery = useQuery({ queryKey: ['console', 'battery'], enabled: !!native?.controllerBattery, queryFn: () => native!.controllerBattery!(), refetchInterval: 30000 });
   const [confirmClose, setConfirmClose] = useState(false);
   const running = c.games.filter(g => c.sessions.data?.sessions?.some(s => s.id === g.id && s.running));
+  const [closeId, setCloseId] = useState<string | null>(null);
+  const warnings = sessionWarnings(c.sessions.data?.sessions ?? [], s.sessionLimit, c.sessions.data?.freeMem);
   const game = running.find(g => g.id === c.runningId) || running[0];
   const gameNative = useGameNative(game, true);
   const pause = pauseState(gameNative.status);
@@ -112,35 +115,27 @@ export const ControlCentre = () => {
         {confirmClose && <ActionRow label="Cancel close" onClick={() => setConfirmClose(false)} />}
       </>}
     </>,
-    switcher: (running.length || recent.length) ? (
-      <div className="flex gap-3" data-nav-row="">
-        {[...running, ...recent.filter(g => !running.some(r => r.id === g.id))].map((g) => {
-          const title = titleOf(g, c.customs[g.id] ?? {});
-          return (
-            <NavButton
-              key={g.id}
-              aria-label={title}
-              onClick={() => {
-                close();
-                if (running.some(r => r.id === g.id)) void c.resume(g);
-                else c.launch(g);
-              }}
-              className="w-32 text-left"
-            >
-              <span className="block h-32 overflow-hidden rounded-lg bg-foreground/10">
-                <Art sources={artworkFor(g, c.customs[g.id] ?? {}).cover} alt="" className="h-full w-full object-cover" />
-              </span>
-              <span className="mt-1 block truncate text-sm">{title}</span>
-              <span className={cn("block text-xs", c.runningId === g.id ? "text-primary" : "text-foreground/55")}>
-                {running.some(r => r.id === g.id) ? (c.sessions.data?.sessions.find(s => s.id === g.id)?.window ? "Quick Resume · Running" : "Running · use Alt+Tab") : timeAgo(g.lastPlayedAt)}
-              </span>
-            </NavButton>
-          );
-        })}
-      </div>
-    ) : (
-      <Unavailable>Games you've played recently appear here so you can jump back in.</Unavailable>
-    ),
+    switcher: <>
+      {!!running.length && <InfoRow label={`Active sessions · ${running.length} / ${s.sessionLimit}`} value={warnings.memory ? `${formatBytes(warnings.memory)} measured` : "Memory unavailable"} />}
+      {(warnings.lowMemory || warnings.overLimit) && <Unavailable>{warnings.lowMemory ? "Low system memory — save your progress and close a game." : "Session limit reached — close a game before starting another."} Rubix never closes games automatically.</Unavailable>}
+      {!!running.length && <div className="space-y-3">{running.map(g => {
+        const session = c.sessions.data!.sessions.find(s => s.id === g.id)!;
+        const title = titleOf(g, c.customs[g.id] ?? {});
+        return <div key={g.id} data-nav-row="" className="flex items-center gap-4 rounded-xl bg-foreground/5 p-3">
+          <div className="h-16 w-16 shrink-0 overflow-hidden rounded-lg"><Art tile sources={artworkFor(g, c.customs[g.id] ?? {}).cover} alt="" className="h-full w-full object-contain" /></div>
+          <div className="min-w-0 flex-1"><p className="truncate text-lg">{title}</p><p className="text-sm text-foreground/55">{session.window ? session.responsive ? "Running · ready to resume" : "Window not responding" : "Running · window not confirmed"}{session.memory !== undefined ? ` · ${formatBytes(session.memory)}` : ""}</p></div>
+          <NavButton aria-label={`Resume ${title}`} className="rounded-full bg-foreground/10 px-5 py-3" onClick={() => void c.resume(g)}>Resume</NavButton>
+          <NavButton aria-label={closeId === g.id ? `Confirm close ${title}` : `Close ${title}`} disabled={!session.supported || !session.window} className="rounded-full bg-foreground/10 px-5 py-3 text-destructive" onClick={() => {
+            if (closeId !== g.id) { setCloseId(g.id); return; }
+            void native?.closeGame?.({ exePath: g.path }).then(res => { setCloseId(null); if (!res.ok) toast.error(res.error || "Game refused to close"); else { toast("Close requested — answer any in-game prompts."); void c.sessions.refetch(); } }).catch(() => toast.error("Could not request close"));
+          }}> {closeId === g.id ? "Confirm close" : "Close"}</NavButton>
+          {closeId === g.id && <NavButton className="rounded-full px-3 py-3" onClick={() => setCloseId(null)}>Cancel</NavButton>}
+        </div>;
+      })}</div>}
+      {!!recent.filter(g => !running.some(r => r.id === g.id)).length && <div className="flex gap-4 overflow-x-auto p-2" data-nav-row="">{recent.filter(g => !running.some(r => r.id === g.id)).map(g => <NavButton key={g.id} aria-label={titleOf(g, c.customs[g.id] ?? {})} onClick={() => { close(); c.launch(g); }} className="w-28 shrink-0 text-left"><span className="block h-28 overflow-hidden rounded-lg bg-foreground/10"><Art tile sources={artworkFor(g, c.customs[g.id] ?? {}).cover} alt="" className="h-full w-full object-contain" /></span><span className="mt-2 block truncate text-sm">{titleOf(g, c.customs[g.id] ?? {})}</span><span className="text-xs text-foreground/50">{timeAgo(g.lastPlayedAt)}</span></NavButton>)}</div>}
+      {!running.length && !recent.length && <Unavailable>No live sessions. Recent games appear here after you play.</Unavailable>}
+      {c.sessions.data?.ok === false && <Unavailable>Native session detection is unavailable. Use Alt+Tab to switch games.</Unavailable>}
+    </>,
     notifications: (
       <>
         {requests.map((r) => (
@@ -309,6 +304,7 @@ export const ControlCentre = () => {
                 onFocus={() => {
                   setActive(sc.id);
                   setConfirmPower(null);
+                  setCloseId(null);
                 }}
                 onClick={() => (sc.id === "home" ? c.goHome() : setActive(sc.id))}
                 className={cn(

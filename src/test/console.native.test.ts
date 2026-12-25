@@ -15,10 +15,11 @@ function fixture() {
   const sandbox = { module: { exports: {} as any }, process: { platform: 'win32' }, Buffer, __dirname: '/electron', require: (name: string) => {
     if (name === 'electron') return electron;
     if (name === 'node:path') return path;
-    if (name === 'node:fs') return { readFileSync: (f: string) => files.get(f) || '{}', writeFileSync: (f: string, text: string) => files.set(f, text) };
+    if (name === 'node:os') return { freemem: () => 4 * 1024 ** 3, totalmem: () => 16 * 1024 ** 3 };
+    if (name === 'node:fs') return { readFileSync: (f: string) => files.get(f) || '{}', writeFileSync: (f: string, text: string) => files.set(f, text), renameSync: (a: string, b: string) => { files.set(b, files.get(a)!); files.delete(a); } };
     if (name === 'node:child_process') return { execFile: (_file: string, args: string[], _options: any, cb: any) => {
       const c = JSON.parse(Buffer.from(args[args.length - 1], 'base64').toString()); calls.push(c);
-      cb(null, JSON.stringify(c.action === 'scan' ? { ok: true, processes: c.paths.includes(processPath) ? [{ path: processPath, pid: 1, memory: 1234, window: true }] : [] } : { ok: true }));
+      cb(null, JSON.stringify(c.action === 'scan' ? { ok: true, processes: c.paths.includes(processPath) ? [{ path: processPath, pid: 1, memory: 1234, window: true, responsive: true, processStartedAt: 100 }] : [] } : { ok: true }));
     } };
     throw Error(name);
   } };
@@ -37,6 +38,9 @@ describe('safe native session IPC', () => {
     const f = fixture();
     const result = await f.invoke('console:sessions', [{ id: 'game', exePath: f.processPath }]);
     expect(result.sessions[0].running).toBe(true);
+    expect(result.sessions[0].responsive).toBe(true);
+    expect(result.sessions[0].pid).toBe(1);
+    expect(result.freeMem).toBe(4 * 1024 ** 3);
     expect(f.files.size).toBe(1);
     const closed = await f.invoke('console:sessions', [{ id: 'game', exePath: 'C:\\Games\\Other.exe' }]);
     expect(closed.sessions[0].running).toBe(false);
@@ -76,7 +80,8 @@ function nativeFixture() {
   const sandbox = { module: { exports: {} as any }, process: { platform: 'win32' }, Buffer, __dirname: '/electron', require: (name: string) => {
     if (name === 'electron') return electron;
     if (name === 'node:path') return path;
-    if (name === 'node:fs') return { readFileSync: () => '{}', writeFileSync() {} };
+    if (name === 'node:os') return { freemem: () => 4 * 1024 ** 3, totalmem: () => 16 * 1024 ** 3 };
+    if (name === 'node:fs') return { readFileSync: () => '{}', writeFileSync() {}, renameSync() {} };
     if (name === 'node:child_process') return { execFile: (_f: string, args: string[], _o: any, cb: any) => {
       const c = JSON.parse(Buffer.from(args[args.length - 1], 'base64').toString());
       cb(null, JSON.stringify(c.action === 'scan' ? { ok: true, processes: [] } : c.action === 'battery' ? { ok: true, controllers: [] } : { ok: true }));

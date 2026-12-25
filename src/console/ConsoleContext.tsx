@@ -14,7 +14,8 @@ import { canDetectRunning, statusOf, updateLibraryGame, useLibraryGames, useSpot
 import { onAnyInput } from "./input";
 import { setPreferredInterface, useConsoleSettings } from "./settings";
 import { usePlayerConnect } from "./playerConnect";
-import { useGameSessions, resumeMethod } from "./sessions";
+import { warmArtwork } from "./artwork";
+import { useGameSessions, resumeMethod, launchReadiness, sessionWarnings } from "./sessions";
 
 export type Section = "games" | "media" | "search" | "settings";
 export const SECTIONS: Section[] = ["games", "media", "search", "settings"];
@@ -39,6 +40,7 @@ type Ctx = {
   player: ReturnType<typeof usePlayerConnect>;
   resume: (g: Game) => Promise<void>;
   launching: Game | null;
+  cancelLaunch: () => void;
   launch: (g: Game) => void;
   toggleFavorite: (g: Game) => void;
   section: Section;
@@ -92,7 +94,7 @@ export const ConsoleProvider = ({ children }: { children: ReactNode }) => {
   const steamInstalled = useSteamInstalled();
   const spotify = useSpotify(user?.id);
   const player = usePlayerConnect(user?.id);
-  const sessions = useGameSessions(games);
+
 
   const [section, setSectionState] = useState<Section>("games");
   const [views, setViews] = useState<View[]>([]);
@@ -100,7 +102,14 @@ export const ConsoleProvider = ({ children }: { children: ReactNode }) => {
   const [controlCentre, setControlCentreState] = useState(false);
   const [runningId, setRunningId] = useState<string | null>(null);
   const [launching, setLaunching] = useState<Game | null>(null);
+  const sessions = useGameSessions(games, launching ? 1000 : 5000);
   const [suspended, setSuspended] = useState(false);
+
+  useEffect(() => {
+    const abort = new AbortController();
+    const timer = window.setTimeout(() => void warmArtwork(games, customs, abort.signal), 2500);
+    return () => { abort.abort(); window.clearTimeout(timer); };
+  }, [games, customs]);
 
   // ------------------------------------------------------------------ music
   const musicRef = useRef<ThemeMusicManager>();
@@ -178,65 +187,82 @@ export const ConsoleProvider = ({ children }: { children: ReactNode }) => {
   const holdMusic = useCallback((on: boolean) => manager.setSuppressed("hidden", on), [manager]);
 
   // ------------------------------------------------------- launch + return
-  const launchedRef = useRef<{ id: string; at: number; seenRunning: boolean; blurred: boolean } | null>(null);
+  const launchedRef = useRef<{ id: string; at: number; seenRunning: boolean; blurred: boolean; accepted: boolean; handedOff: boolean } | null>(null);
 
+  const launchTimer = useRef<number | null>(null);
+  useEffect(() => () => { if (launchTimer.current !== null) window.clearTimeout(launchTimer.current); }, []);
   const finishSession = useCallback(() => {
+    if (launchTimer.current !== null) { window.clearTimeout(launchTimer.current); launchTimer.current = null; }
     launchedRef.current = null;
     setRunningId(null);
     setSuspended(false);
     manager.setSuppressed("launch", false);
   }, [manager]);
 
-  const launch = useCallback(
-    (g: Game) => {
-      playSfx("confirm");
-      setLaunching(g);
-      manager.setSuppressed("launch", true);
-      updateLibraryGame(g.id, (x) => ({ lastPlayedAt: Date.now(), playCount: (x.playCount ?? 0) + 1 }));
-      launchedRef.current = { id: g.id, at: Date.now(), seenRunning: false, blurred: false };
-      void launchLibraryGame(g, { args: getCustomization(g.id).launchArgs }).then((res) => {
-        if (res.ok) {
-          if (settings.minimizeOnLaunch) void window.rubix?.console?.minimize();
-          return;
-        }
-        setLaunching(null);
-        finishSession();
+  const cancelLaunch = useCallback(() => {
+    setLaunching(null);
+    finishSession();
+  }, [finishSession]);
+
+  const launch = useCallback((g: Game) => {
+    if (launchedRef.current && !launchedRef.current.seenRunning && !launchedRef.current.blurred) { toast("A game launch is already being tracked. Return to the interface first."); return; }
+    finishSession();
+    if (sessions.data?.sessions?.some(s => s.id === g.id && s.running)) { toast("This game is already running. Use Resume or Alt+Tab."); return; }
+    const warning = sessionWarnings(sessions.data?.sessions ?? [], settings.sessionLimit, sessions.data?.freeMem);
+    if (warning.overLimit || warning.lowMemory) { toast.error("Close an active game before starting another", { description: warning.lowMemory ? "Less than 2 GB of memory is available." : "Your active-session limit has been reached." }); return; }
+    playSfx("confirm");
+    setLaunching(g);
+    manager.setSuppressed("launch", true);
+    const attempt = { id: g.id, at: Date.now(), seenRunning: false, blurred: false, accepted: false, handedOff: false };
+    launchedRef.current = attempt;
+    launchTimer.current = window.setTimeout(() => {
+      if (launchedRef.current !== attempt || attempt.handedOff) return;
+      if (attempt.seenRunning || attempt.blurred) { setLaunching(null); return; }
+      cancelLaunch(); toast.error("Game window could not be confirmed", { description: "Check the game launcher or sign-in prompt. No game has been terminated." });
+    }, 180000);
+    void launchLibraryGame(g, { args: getCustomization(g.id).launchArgs }).then(res => {
+      if (launchedRef.current !== attempt) return;
+      if (res.ok) {
+        attempt.accepted = true;
+        updateLibraryGame(g.id, x => ({ lastPlayedAt: Date.now(), playCount: (x.playCount ?? 0) + 1 }));
+        if (!window.rubix?.console?.sessions) { setLaunching(null); finishSession(); }
+        else void sessions.refetch();
+      } else {
+        cancelLaunch();
         if (res.kind === "info") toast(res.message, { description: res.description });
         else toast.error(res.message, { description: res.description });
         playSfx("error");
-      });
-      window.setTimeout(() => setLaunching((cur) => (cur?.id === g.id ? null : cur)), 1800);
-    },
-    [manager, settings.minimizeOnLaunch, finishSession],
-  );
+      }
+    }).catch((error: Error) => {
+      if (launchedRef.current !== attempt) return;
+      cancelLaunch(); toast.error("Could not start the game", { description: error.message }); playSfx("error");
+    });
+  }, [manager, sessions.data, sessions.refetch, settings.sessionLimit, finishSession, cancelLaunch]);
 
-  // Watch the launched game's process where the desktop app can see it.
+  // One authoritative session scan drives both the tiles and launch coordination.
   useEffect(() => {
-    const poll = window.setInterval(async () => {
-      const session = launchedRef.current;
-      if (!session) return;
-      const game = games.find((g) => g.id === session.id);
-      if (!game || !canDetectRunning(game)) {
-        // Nothing to watch and the launcher never lost focus: assume the launch went nowhere.
-        if (!session.blurred && Date.now() - session.at > 30_000) finishSession();
-        return;
+    const attempt = launchedRef.current;
+    if (!attempt || !attempt.accepted || !sessions.data?.ok) return;
+    const current = sessions.data.sessions.find(s => s.id === attempt.id);
+    if (current?.running) {
+      attempt.seenRunning = true; setRunningId(attempt.id);
+      if (launchReadiness(current) === "ready" && !attempt.handedOff) {
+        attempt.handedOff = true; setLaunching(null);
+        const game = games.find(g => g.id === attempt.id);
+        // Never steal focus from an external sign-in prompt or an already foregrounded game.
+        if (!attempt.blurred && game?.path && /\.exe$/i.test(game.path)) {
+          void window.rubix?.console?.resumeGame?.({ exePath: game.path }).then(res => {
+            if (launchedRef.current !== attempt) return;
+            if (res.ok && settings.minimizeOnLaunch) void window.rubix?.console?.minimize();
+            if (!res.ok) toast("Game is ready — use Alt+Tab", { description: res.error });
+          }).catch(() => toast("Game is ready — use Alt+Tab"));
+        }
       }
-      const res = await window.rubix!.console!.gameRunning({ steamAppId: game.steamAppId, exePath: game.path });
-      if (launchedRef.current !== session || !res.supported) return;
-      if (res.running) {
-        session.seenRunning = true;
-        setRunningId(game.id);
-        setSuspended(true);
-      } else if (session.seenRunning) {
-        // The game closed: bring Console Mode back.
-        void window.rubix?.console?.restore();
-        finishSession();
-      } else if (Date.now() - session.at > 180_000) {
-        finishSession();
-      }
-    }, 4000);
-    return () => window.clearInterval(poll);
-  }, [games, finishSession]);
+    } else if (attempt.seenRunning) {
+      setLaunching(null); finishSession();
+      void window.rubix?.console?.restore();
+    }
+  }, [sessions.data, games, settings.minimizeOnLaunch, finishSession]);
 
   // Without process detection, coming back to the launcher window ends the session.
   useEffect(() => {
@@ -244,16 +270,20 @@ export const ConsoleProvider = ({ children }: { children: ReactNode }) => {
       const s = launchedRef.current;
       if (s) {
         s.blurred = true;
+        setLaunching(null);
         setSuspended(true);
       }
     };
     const onFocus = () => {
+      manager.setSuppressed("launch", false);
+      setSuspended(false);
       const s = launchedRef.current;
       if (!s) return;
       const game = games.find((g) => g.id === s.id);
       if (game && canDetectRunning(game)) {
         // Process detection decides; just resume drawing while the user is looking.
         setSuspended(false);
+        manager.setSuppressed("launch", false);
         return;
       }
       if (s.blurred || Date.now() - s.at > 20_000) finishSession();
@@ -264,21 +294,23 @@ export const ConsoleProvider = ({ children }: { children: ReactNode }) => {
       window.removeEventListener("blur", onBlur);
       window.removeEventListener("focus", onFocus);
     };
-  }, [games, finishSession]);
+  }, [games, finishSession, manager]);
 
   const resume = useCallback(async (g: Game) => {
+    const live = sessions.data?.sessions?.find(s => s.id === g.id);
+    if (!live?.running) { toast("This session is no longer running. Select Play to start it again."); return; }
     setControlCentreState(false);
     await window.rubix?.console?.overlayMode?.(false);
     const method = resumeMethod(g, sessions.data?.sessions?.find(s => s.id === g.id)?.supported);
     if (method === "launcher") {
-      const res = await launchLibraryGame(g);
-      if (!res.ok) toast.error("Could not return to the game", { description: res.description });
+      toast("Use Alt+Tab to return to this launcher-managed game", { description: "Its executable window cannot be verified; Rubix will not launch a duplicate." });
       return;
     }
     const res = method === "native" ? await window.rubix?.console?.resumeGame?.({ exePath: g.path }) : null;
     if (!res?.ok) { toast.error("Could not return to the game", { description: res?.error || "Use Alt+Tab to return to the game." }); return; }
+    manager.setSuppressed("launch", true);
     void window.rubix?.console?.minimize();
-  }, [sessions.data]);
+  }, [sessions.data, manager]);
 
   // --------------------------------------------------------------- navigation
   const setSection = useCallback((s: Section) => {
@@ -325,6 +357,7 @@ export const ConsoleProvider = ({ children }: { children: ReactNode }) => {
       player,
       resume,
       launching,
+      cancelLaunch,
       launch,
       toggleFavorite,
       section,
@@ -344,7 +377,7 @@ export const ConsoleProvider = ({ children }: { children: ReactNode }) => {
       exitToDesktop,
       suspended,
     }),
-    [user?.id, profile, games, customs, playtimes, status, sessions, player, resume, runningId, launching, launch, toggleFavorite, section, setSection, views, openView, closeView, goHome, homeTile, controlCentre, setControlCentre, music, themeGame, holdMusic, spotify, exitToDesktop, suspended],
+    [user?.id, profile, games, customs, playtimes, status, sessions, player, resume, runningId, launching, cancelLaunch, launch, toggleFavorite, section, setSection, views, openView, closeView, goHome, homeTile, controlCentre, setControlCentre, music, themeGame, holdMusic, spotify, exitToDesktop, suspended],
   );
 
   return <ConsoleContext.Provider value={value}>{children}</ConsoleContext.Provider>;

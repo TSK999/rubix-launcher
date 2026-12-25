@@ -1,5 +1,5 @@
 import { memo, useEffect, useMemo, useState } from "react";
-import { Gamepad2, LayoutGrid, MoreHorizontal, Play, Sparkles, Download, Star } from "lucide-react";
+import { Gamepad2, LayoutGrid, MoreHorizontal, Play, Sparkles, Download, Star, RotateCcw } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { Game } from "@/lib/game-types";
 import { getGameSource } from "@/lib/game-types";
@@ -146,12 +146,14 @@ export const Home = () => {
               <Art
                 sources={artworkFor(g, c.customs[g.id] ?? {}).cover}
                 alt=""
-                className="h-full w-full object-cover"
+                tile
+                className="h-full w-full object-contain"
               >
                 <span className="grid h-full w-full place-items-center p-2 text-center text-xs text-foreground/70">
                   {titleOf(g, c.customs[g.id] ?? {})}
                 </span>
               </Art>
+              {c.status(g) === "running" && <span className="absolute bottom-2 left-2 rounded-full bg-background/70 p-1.5" aria-label="Live session"><RotateCcw className="h-4 w-4" /></span>}
               {g.favorite && <Star className="absolute right-1.5 top-1.5 h-4 w-4 fill-current drop-shadow" />}
             </Tile>
           ))}
@@ -192,7 +194,7 @@ export const Home = () => {
       {game && art && gameStatus && (
         <div key={game.id} className="console-fade-in-fast mt-auto flex items-end justify-between gap-12 px-[5vw] pb-[7vh]">
           <div className="min-w-0 max-w-[46vw]">
-            <Art sources={art.logo} alt={titleOf(game, custom)} eager className="mb-6 max-h-36 max-w-[28rem] object-contain object-left drop-shadow-[0_0.25rem_1.5rem_hsl(var(--background)/0.8)]">
+            <Art slot="logo" sources={art.logo} alt={titleOf(game, custom)} eager className="mb-6 max-h-36 w-full max-w-[28rem] object-contain object-left drop-shadow-[0_0.25rem_1.5rem_hsl(var(--background)/0.8)]">
               <h1 className="mb-5 text-6xl font-light leading-tight">{titleOf(game, custom)}</h1>
             </Art>
             {game.description && <p className="mb-6 line-clamp-2 text-lg text-foreground/80">{game.description}</p>}

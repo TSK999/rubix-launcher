@@ -2,6 +2,7 @@ import { memo, useEffect, useRef, useState, type ReactNode } from "react";
 import { Check, Delete, Minus, Plus } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { FocusScope, Hints, NavButton, useAction } from "./Focus";
+import { suitableArtwork, type ArtSlot } from "./artwork";
 import { useMediaUrl } from "./data";
 
 /** Image that walks a list of candidates and falls back to `children` when none load. */
@@ -11,12 +12,16 @@ export const Art = memo(function Art({
   className,
   children,
   eager,
+  tile,
+  slot,
 }: {
   sources: string[];
   alt: string;
   className?: string;
   children?: ReactNode;
   eager?: boolean;
+  tile?: boolean;
+  slot?: ArtSlot;
 }) {
   const [index, setIndex] = useState(0);
   const key = sources.join("|");
@@ -32,6 +37,13 @@ export const Art = memo(function Art({
       decoding="async"
       draggable={false}
       className={className}
+      onLoad={(e) => {
+        const img = e.currentTarget;
+        if (tile && sources[index]?.startsWith("https://cdn.akamai.steamstatic.com/") && (img.naturalWidth < 256 || img.naturalHeight < 128)) { setIndex(i => i + 1); return; }
+        if (slot && sources[index]?.startsWith("https://cdn.akamai.steamstatic.com/") && !suitableArtwork(slot, img.naturalWidth, img.naturalHeight)) { setIndex(i => i + 1); return; }
+        // Square slots must not cut titles/logos out of portrait or landscape capsules.
+        if (tile) img.style.objectFit = img.naturalWidth / img.naturalHeight >= .9 && img.naturalWidth / img.naturalHeight <= 1.1 ? "cover" : "contain";
+      }}
       onError={() => setIndex((i) => i + 1)}
     />
   );

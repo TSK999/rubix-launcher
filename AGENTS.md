@@ -9,3 +9,5 @@
 - Desktop persistence uses a fixed product identity and whole-profile, backup-first recovery in `electron/persistence.cjs`; why: Chromium storage must survive install-path and package-name changes without merging LevelDB files.
 - Rubix Player Windows builds made without the Tauri CLI must pass `--features tauri/custom-protocol` and embed a fresh `dist`; why: otherwise the installed app loads the dev-server URL and shows connection refused.
 - Database functions never raise SQLSTATE 40001/40P01 for business conflicts; use a `PTxxx` code instead; why: the Data API retries those codes indefinitely and one client can exhaust the pool for every app.
+
+- Console artwork caching uses the restricted official-Steam IPC and a bounded derivative cache, never overwrites library/customization files, and stays deferred; why: offline artwork must not change the desktop storage identity or block first render.

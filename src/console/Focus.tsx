@@ -14,11 +14,15 @@ export const FocusScope = ({
   onBack,
   className,
   autoFocus = true,
+  ...props
 }: {
   children: ReactNode;
   onBack?: () => void;
   className?: string;
   autoFocus?: boolean;
+  onClick?: React.MouseEventHandler<HTMLDivElement>;
+  role?: React.HTMLAttributes<HTMLDivElement>["role"];
+  "aria-label"?: string;
 }) => {
   const ref = useRef<HTMLDivElement>(null);
   const [id, setId] = useState(0);
@@ -50,7 +54,7 @@ export const FocusScope = ({
 
   return (
     <ScopeContext.Provider value={id}>
-      <div ref={ref} className={className}>
+      <div ref={ref} className={className} {...props}>
         {children}
       </div>
     </ScopeContext.Provider>

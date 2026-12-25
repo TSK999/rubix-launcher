@@ -4,6 +4,8 @@
  */
 import { useEffect, useRef } from "react";
 import { useNavigate } from "react-router-dom";
+import { Phone } from "lucide-react";
+import { createElement } from "react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { useRubixAuth } from "@/hooks/useRubixAuth";
@@ -54,7 +56,8 @@ export const IncomingCallToast = () => {
 
           playSound("call-receive", { loop: true, volume: 0.6 });
 
-          toast(`📞 Incoming call from ${name}`, {
+          toast(`Incoming call from ${name}`, {
+            icon: createElement(Phone, { className: "h-5 w-5" }),
             duration: 30_000,
             onDismiss: () => stopSound("call-receive"),
             onAutoClose: () => stopSound("call-receive"),

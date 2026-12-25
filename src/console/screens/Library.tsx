@@ -147,7 +147,7 @@ export const Library = () => {
                   className="scroll-my-8 rounded-xl p-1.5 text-left focus:bg-foreground/10"
                 >
                   <span className="relative block aspect-[2/3] overflow-hidden rounded-lg bg-foreground/10">
-                    <Art sources={artworkFor(g, c.customs[g.id] ?? {}).cover} alt="" className="h-full w-full object-cover">
+                    <Art tile sources={artworkFor(g, c.customs[g.id] ?? {}).cover} alt="" className="h-full w-full object-cover">
                       <span className="grid h-full place-items-center p-3 text-center text-sm text-foreground/70">{title}</span>
                     </Art>
                     {g.favorite && <Star className="absolute right-2 top-2 h-4 w-4 fill-current drop-shadow" />}

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Gamepad2, Search as SearchIcon, Settings as SettingsIcon } from "lucide-react";
+import { Loader2, Gamepad2, Search as SearchIcon, Settings as SettingsIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { ConsoleProvider, SECTIONS, useConsole, type Section } from "@/console/ConsoleContext";
 import { FocusScope, Glyph, NavButton, useAction, useGlobalAction } from "@/console/Focus";
@@ -127,18 +127,19 @@ const LaunchTransition = () => {
   if (!game) return null;
   const custom = c.customs[game.id] ?? {};
   return (
-    <div className="console-fade-in-fast fixed inset-0 z-[80] grid place-items-center bg-background" role="status">
-      <div className="absolute inset-0 opacity-50">
-        <Art sources={artworkFor(game, custom).background} alt="" eager className="h-full w-full object-cover" />
+    <FocusScope onBack={c.cancelLaunch} className="console-fade-in-fast fixed inset-0 z-[80] grid place-items-center bg-background" role="status" aria-label="Launching game">
+      <div className="console-drift absolute inset-0 opacity-60">
+        <Art slot="background" sources={artworkFor(game, custom).background} alt="" eager className="h-full w-full object-cover" />
       </div>
       <div className="absolute inset-0 bg-gradient-to-t from-background via-background/40 to-background/70" />
       <div className="relative text-center">
-        <Art sources={artworkFor(game, custom).logo} alt="" eager className="mx-auto max-h-40 max-w-[32rem] object-contain">
+        <Art slot="logo" sources={artworkFor(game, custom).logo} alt="" eager className="mx-auto max-h-40 max-w-[70vw] object-contain">
           <h1 className="text-7xl font-light">{titleOf(game, custom)}</h1>
         </Art>
-        <p className="mt-8 text-lg uppercase tracking-[0.4em] text-foreground/70">Starting</p>
+        <Loader2 className="mx-auto mt-8 h-6 w-6 animate-spin text-foreground/60" aria-hidden="true" />
       </div>
-    </div>
+      <NavButton navDefault aria-label="Return to Console" onClick={c.cancelLaunch} className="absolute bottom-[5vh] rounded-full bg-foreground/10 px-6 py-3 text-sm text-foreground/65 focus:bg-foreground focus:text-background">Return to Console</NavButton>
+    </FocusScope>
   );
 };
 
@@ -219,7 +220,7 @@ const Shell = () => {
       )}
     >
       {!c.suspended && <Backdrop />}
-      <FocusScope className={cn("relative flex h-full flex-col transition-opacity duration-200", (top || c.controlCentre) && "invisible")}>
+      <FocusScope className={cn("relative flex h-full flex-col transition-opacity duration-200", (top || c.controlCentre) && "invisible", c.launching && "pointer-events-none opacity-0 scale-[0.98]")}>
         <SectionSwitcher />
         <TopBar />
         <main className="relative min-h-0 flex-1">

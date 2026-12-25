@@ -1,3 +1,4 @@
+import { cacheArtwork } from "../artwork";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Pause, Play } from "lucide-react";
@@ -23,6 +24,8 @@ export const Customize = ({ id }: { id: string }) => {
   const custom = c.customs[id] ?? {};
   const [prompt, setPrompt] = useState<Prompt | null>(null);
   const [previewing, setPreviewing] = useState(false);
+  const [artVersion, setArtVersion] = useState(0);
+  const [refreshingArt, setRefreshingArt] = useState(false);
   const [busy, setBusy] = useState(false);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -183,6 +186,15 @@ export const Customize = ({ id }: { id: string }) => {
         {imageRows("Cover artwork", "cover")}
         {imageRows("Fullscreen background", "background")}
         {imageRows("Transparent logo", "logo")}
+        <ActionRow label="Refresh official artwork" hint="Refreshes only the local Steam cache. Your overrides and original files stay unchanged." disabled={refreshingArt || !game.steamAppId || !window.rubix?.console?.artworkGet} value={refreshingArt ? "Refreshing…" : undefined} onClick={() => {
+          setRefreshingArt(true);
+          const candidates = artworkFor(game, {}).background.concat(artworkFor(game, {}).cover, artworkFor(game, {}).logo);
+          void Promise.all([...new Set(candidates)].map(url => cacheArtwork(url, true))).then(results => {
+            setArtVersion(v => v + 1);
+            if (!results.some(Boolean)) toast("No official artwork could be retrieved. Existing artwork is unchanged.");
+          }).finally(() => setRefreshingArt(false));
+        }} />
+        {game.steamAppId && <div className="py-3"><p className="mb-3 text-sm text-foreground/55">Official alternatives — selecting one replaces only the cover reference, never deletes your uploaded file.</p><div data-nav-row="" className="flex gap-4 p-2">{artworkFor(game, {}).cover.filter(url => url.includes("steamstatic.com")).map((url, i) => <NavButton key={url} aria-label={`Use Steam artwork ${i + 1}`} className="w-28 rounded-lg bg-foreground/10 p-2" onClick={() => set({ cover: url })}><span className="block h-28"><Art key={artVersion} tile sources={[url]} alt="" className="h-full w-full object-contain" /></span></NavButton>)}</div></div>}
         <ActionRow label="Fill in missing artwork and details" hint="Looks the game up in the launcher's game database" disabled={busy} onClick={() => void autoFill()} />
 
         <div className="pt-4">
@@ -277,20 +289,20 @@ export const Customize = ({ id }: { id: string }) => {
         )}
       </div>
 
-      <aside className="flex min-h-0 flex-col">
+      <aside key={artVersion} className="flex min-h-0 flex-col">
         <SectionTitle>Live preview</SectionTitle>
         <div className="relative aspect-video overflow-hidden rounded-xl bg-foreground/10">
-          <Art sources={art.background} alt="" eager className="h-full w-full object-cover" />
+          <Art slot="background" sources={art.background} alt="" eager className="h-full w-full object-cover" />
           <div className="absolute inset-0 bg-gradient-to-t from-background via-transparent to-transparent" />
           <div className="absolute bottom-3 left-4 right-4">
-            <Art sources={art.logo} alt="" eager className="max-h-14 max-w-[60%] object-contain object-left">
+            <Art slot="logo" sources={art.logo} alt="" eager className="max-h-14 max-w-[60%] object-contain object-left">
               <p className="truncate text-2xl font-light">{titleOf(game, custom)}</p>
             </Art>
           </div>
         </div>
         <div className="mt-4 flex items-center gap-4">
           <span className="h-28 w-28 shrink-0 overflow-hidden rounded-xl bg-foreground/10">
-            <Art sources={art.cover} alt="" eager className="h-full w-full object-cover" />
+            <Art tile sources={art.cover} alt="" eager className="h-full w-full object-cover" />
           </span>
           <NavButton
             disabled={!previewSrc}

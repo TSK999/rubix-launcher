@@ -17,7 +17,7 @@ import {
   type GamePlaytime,
   type Rarity,
 } from "@/lib/passport";
-import { Loader2, Lock, BookMarked, Sparkles, Stamp } from "lucide-react";
+import { Gamepad2, Loader2, Lock, BookMarked, Sparkles, Stamp } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 const formatDate = (iso: string) =>
@@ -327,7 +327,7 @@ const Passport = () => {
                           className="rounded-2xl border-border bg-card/40 p-5 flex items-center gap-4"
                         >
                           <div className="h-14 w-14 grid place-items-center rounded-xl bg-secondary text-2xl">
-                            🎮
+                            <Gamepad2 className="h-6 w-6" />
                           </div>
                           <div className="flex-1 min-w-0">
                             <p className="font-semibold truncate">

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Loader2 } from "lucide-react";
+import { Loader2, MessageCircle } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import {
   fetchProfiles,
@@ -177,7 +177,7 @@ export const ConversationView = ({ conversationId, meId }: Props) => {
         ) : messages.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-20 gap-3 px-6 text-center rubix-fade-up">
             <div className="h-14 w-14 rounded-2xl grid place-items-center bg-[image:var(--gradient-primary)] opacity-90 shadow-[var(--glow-primary)]">
-              <span className="text-2xl">👋</span>
+              <MessageCircle className="h-7 w-7" />
             </div>
             <p className="text-sm font-medium">Say hi to start the conversation</p>
             <p className="text-xs text-muted-foreground max-w-xs">

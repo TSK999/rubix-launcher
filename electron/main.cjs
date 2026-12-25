@@ -5,6 +5,7 @@ const { spawn } = require("child_process");
 // Identity is fixed before any service reads userData. Keep file:// + HashRouter unchanged.
 if (!app.requestSingleInstanceLock()) app.exit(0);
 const persistence = require("./persistence.cjs");
+require("./console-artwork.cjs")(() => mainWindow);
 persistence.initialize(app);
 const { autoUpdater } = require("electron-updater");
 const log = require("electron-log");

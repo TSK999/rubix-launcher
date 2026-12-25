@@ -18,7 +18,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Loader2, Upload, Trash2, Plus, ArrowLeft } from "lucide-react";
+import { Package, Play, Loader2, Upload, Trash2, Plus, ArrowLeft } from "lucide-react";
 import { toast } from "sonner";
 import { AGE_RATINGS, PLATFORMS, slugify, statusBadgeVariant } from "@/lib/store";
 
@@ -583,11 +583,11 @@ const GameForm = () => {
                   <span className="text-sm">v{b.version}</span>
                   <div className="flex-1 min-w-0">
                     <p className="text-xs text-muted-foreground truncate">
-                      {b.file_path ? `📦 ${b.file_path.split("/").pop()}` : b.external_url}
+                      {b.file_path ? <><Package className="mr-1 inline h-3 w-3" />{b.file_path.split("/").pop()}</> : b.external_url}
                     </p>
                     {b.executable_path && (
                       <p className="text-[11px] text-muted-foreground/80 truncate">
-                        ▶ {b.executable_path}
+                        <Play className="mr-1 inline h-3 w-3" /> {b.executable_path}
                       </p>
                     )}
                   </div>

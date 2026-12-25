@@ -90,7 +90,8 @@ declare global {
         playerLocalSend?: (command: unknown) => Promise<{ ok: boolean }>;
         playerLocalDisconnect?: () => Promise<{ ok: boolean }>;
         onPlayerLocalEvent?: (cb: (event: { type: string; payload?: unknown }) => void) => () => void;
-        sessions?: (games: { id: string; exePath?: string; steamAppId?: number }[]) => Promise<{ ok: boolean; error?: string; sessions: { id: string; running: boolean; supported: boolean; window: boolean; startedAt: number; lastSeenAt: number; memory?: number; cpuSeconds?: number }[] }>;
+        artworkGet?: (payload: { url: string; refresh?: boolean }) => Promise<{ ok: boolean; dataUrl?: string; error?: string }>;
+        sessions?: (games: { id: string; exePath?: string; steamAppId?: number }[]) => Promise<{ ok: boolean; error?: string; freeMem?: number; totalMem?: number; sessions: { id: string; running: boolean; supported: boolean; window: boolean; startedAt: number; lastSeenAt: number; memory?: number; cpuSeconds?: number; responsive?: boolean; pid?: number; processStartedAt?: number }[] }>;
         resumeGame?: (payload: { exePath?: string }) => Promise<{ ok: boolean; error?: string }>;
         closeGame?: (payload: { exePath?: string }) => Promise<{ ok: boolean; error?: string }>;
         controllerBattery?: () => Promise<{ ok: boolean; error?: string; controllers?: { index: number; wired: boolean; level: string }[]; dualsense?: { percent: number; charging: boolean; bluetooth: boolean }[] }>;
