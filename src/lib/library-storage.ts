@@ -9,17 +9,60 @@ export function readLibrary(storage: Pick<Storage, 'getItem'> = localStorage): G
     throw Error('Your saved library could not be read. It has been preserved; restore a backup before editing.');
   return value;
 }
-export function writeLibrary(games: Game[], storage: Pick<Storage, 'getItem' | 'setItem'> = localStorage) {
-  readLibrary(storage); // Fail closed on corrupt or inaccessible storage.
+export function writeLibrary(games: Game[], storage: Pick<Storage, 'getItem' | 'setItem'> = localStorage, options: { deletedIds?: string[]; expectedRaw?: string | null } = {}) {
+  const existing = readLibrary(storage); // Fail closed on corrupt or inaccessible storage.
   const previous = storage.getItem(STORAGE_KEY);
+  if ('expectedRaw' in options && previous !== options.expectedRaw) throw Error('The library changed elsewhere. Reload before saving; existing records are preserved.');
+  if (!Array.isArray(games) || games.some(g => !g || typeof g.id !== 'string' || typeof g.title !== 'string') || new Set(games.map(g => g.id)).size !== games.length)
+    throw Error('Invalid library update; existing records are preserved.');
+  const ids = new Set(games.map(g => g.id));
+  const deleted = new Set(options.deletedIds ?? []);
+  if (existing.some(g => !ids.has(g.id) && !deleted.has(g.id))) throw Error('Unexpected game removal blocked. Reload the library before saving.');
   const next = JSON.stringify(games);
   if (previous === next) return;
   if (previous !== null) {
+    // Preserve the first historical baseline forever; bounded structural history avoids quota exhaustion.
+    const key = `${STORAGE_KEY}:history:v1`;
+    const history = JSON.parse(storage.getItem(key) ?? '[]');
+    if (!Array.isArray(history)) throw Error('Library history is unreadable; no changes were saved.');
+    const membership = (raw: string) => JSON.parse(raw).map((g: Game) => g.id).sort().join('|');
+    const structural = !history.length || membership(previous) !== membership(next);
+    if (existing.length > 0 && structural && !history.some(s => s.raw === previous)) {
+      const candidate = [...history, { at: Date.now(), raw: previous, deletedIds: options.deletedIds ?? [] }];
+      while (candidate.length > 4 || (candidate.length > 1 && JSON.stringify(candidate).length > 512 * 1024)) candidate.splice(1, 1);
+      try { storage.setItem(key, JSON.stringify(candidate)); }
+      catch (error) { if (!history.length) throw Error(`Could not preserve the initial recovery snapshot; library unchanged. Export a backup before editing. ${error instanceof Error ? error.message : ''}`); }
+    }
     storage.setItem(`${STORAGE_KEY}:backup:v1`, previous);
     if (JSON.parse(previous).length > 0) storage.setItem(`${STORAGE_KEY}:last-populated:v1`, previous);
   }
-  storage.setItem(STORAGE_KEY, next);
   storage.setItem(`${STORAGE_KEY}:schema`, '1');
+  // One atomic localStorage replacement, only after all recovery prerequisites succeed.
+  storage.setItem(STORAGE_KEY, next);
+}
+
+/** Recovery adds missing IDs only. Current records win, including every user override. */
+export function mergeRecoveredGames(current: Game[], recovered: Game[]): Game[] {
+  const ids = new Set(current.map(g => g.id));
+  const added = recovered.filter(g => { if (ids.has(g.id)) return false; ids.add(g.id); return true; });
+  return [...current, ...added];
+}
+
+export type SteamSyncGame = { appId: number; title: string; cover?: string; launchPath?: string; lastPlayedAt?: number; description?: string; genre?: string; developer?: string };
+/** Synchronisation never removes games or replaces existing paths/manual artwork. */
+export function mergeSteamGames(current: Game[], incoming: SteamSyncGame[], refresh = true): Game[] {
+  const next = [...current];
+  for (const s of incoming) {
+    if (!Number.isInteger(s.appId) || s.appId <= 0 || typeof s.title !== 'string') throw Error('Invalid Steam response; library unchanged.');
+    const index = next.findIndex(g => g.steamAppId === s.appId);
+    if (index >= 0) {
+      if (refresh) { const g = next[index]; next[index] = { ...g, cover: g.cover || s.cover, path: g.path || s.launchPath,
+        description: g.description || s.description, genre: g.genre || s.genre, developer: g.developer || s.developer,
+        lastPlayedAt: Math.max(g.lastPlayedAt ?? 0, s.lastPlayedAt ?? 0) || undefined }; }
+    } else next.unshift({ id: crypto.randomUUID(), title: s.title, cover: s.cover, path: s.launchPath, steamAppId: s.appId,
+      addedAt: Date.now(), lastPlayedAt: s.lastPlayedAt, description: s.description, genre: s.genre, developer: s.developer });
+  }
+  return next;
 }
 
 /** Keep the previous JSON value before updating existing local Console preferences. */

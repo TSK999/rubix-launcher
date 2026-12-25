@@ -26,7 +26,7 @@ describe('non-destructive 1.9.1 storage', () => {
   it('does not write the library if its backup cannot be written', () => {
     const values = new Map([[STORAGE_KEY, JSON.stringify([game])]]);
     const storage = { getItem: (k: string) => values.get(k) ?? null, setItem: () => { throw Error('disk full'); } };
-    expect(() => writeLibrary([], storage)).toThrow('disk full');
+    expect(() => writeLibrary([], storage, { deletedIds: ['g'] })).toThrow('disk full');
     expect(JSON.parse(values.get(STORAGE_KEY)!)).toEqual([game]);
   });
   it('keeps automatic soundtracks and manual overrides with their previous values', () => {

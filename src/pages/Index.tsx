@@ -45,7 +45,7 @@ import { THEME_FILE_EXT } from "@/lib/theme-schema";
 import { STORAGE_KEY, getGameSource, type Game, type GameSource } from "@/lib/game-types";
 import { launchLibraryGame } from "@/lib/launch-game";
 
-import { readLibrary, writeLibrary } from "@/lib/library-storage";
+import { readLibrary, writeLibrary, mergeSteamGames } from "@/lib/library-storage";
 
 const RECENT_WINDOW_DAYS = 30;
 
@@ -83,6 +83,10 @@ const Index = () => {
     try { return readLibrary(); } catch { libraryError.current = true; return []; }
   });
   const initialGames = useRef(games);
+  const intentionalDeletions = useRef(new Set<string>());
+  const libraryRaw = useRef<string | null>(null);
+  const libraryRawLoaded = useRef(false);
+  if (!libraryRawLoaded.current) { libraryRawLoaded.current = true; try { libraryRaw.current = localStorage.getItem(STORAGE_KEY); } catch { libraryError.current = true; } }
   const [search, setSearch] = useState("");
   const [collection, setCollection] = useState<Collection>("all");
   const [genre, setGenre] = useState<string | null>(null);
@@ -107,7 +111,7 @@ const Index = () => {
 
   useEffect(() => {
     if (games === initialGames.current || libraryError.current) return;
-    try { writeLibrary(games); window.dispatchEvent(new Event("rubix:games-changed")); }
+    try { writeLibrary(games, localStorage, { deletedIds: [...intentionalDeletions.current], expectedRaw: libraryRaw.current }); libraryRaw.current = localStorage.getItem(STORAGE_KEY); intentionalDeletions.current.clear(); window.dispatchEvent(new Event("rubix:games-changed")); }
     catch { libraryError.current = true; toast.error("Could not save the library. Your previous data has been preserved."); }
   }, [games]);
 
@@ -131,6 +135,7 @@ const Index = () => {
   };
 
   const removeGame = (id: string) => {
+    intentionalDeletions.current.add(id);
     setGames((g) => g.filter((x) => x.id !== id));
     toast("Game removed");
   };
@@ -180,52 +185,9 @@ const Index = () => {
 
   const importFromSteam = (incoming: SteamGameDetail[]) => {
     setGames((current) => {
-      const byAppId = new Map<number, Game>();
-      current.forEach((g) => {
-        if (g.steamAppId) byAppId.set(g.steamAppId, g);
-      });
-
-      const updated = [...current];
-      let added = 0;
-      let refreshed = 0;
-
-      for (const s of incoming) {
-        const existing = byAppId.get(s.appId);
-        if (existing) {
-          const idx = updated.findIndex((x) => x.id === existing.id);
-          if (idx !== -1) {
-            updated[idx] = {
-              ...existing,
-              title: s.title,
-              cover: s.cover,
-              path: s.launchPath,
-              description: s.description ?? existing.description,
-              genre: s.genre ?? existing.genre,
-              developer: s.developer ?? existing.developer,
-              lastPlayedAt: s.lastPlayedAt ?? existing.lastPlayedAt,
-              steamAppId: s.appId,
-            };
-            refreshed++;
-          }
-        } else {
-          updated.unshift({
-            id: crypto.randomUUID(),
-            title: s.title,
-            cover: s.cover,
-            path: s.launchPath,
-            description: s.description,
-            genre: s.genre,
-            developer: s.developer,
-            lastPlayedAt: s.lastPlayedAt,
-            steamAppId: s.appId,
-            addedAt: Date.now(),
-          });
-          added++;
-        }
-      }
-
+      const updated = mergeSteamGames(current, incoming);
       toast.success("Steam library synced", {
-        description: `${added} added · ${refreshed} updated`,
+        description: `${updated.length - current.length} added · existing games preserved`,
       });
       return updated;
     });

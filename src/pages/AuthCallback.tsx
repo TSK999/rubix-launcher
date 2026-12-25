@@ -1,4 +1,4 @@
-import { writeLibrary } from "@/lib/library-storage";
+import { readLibrary, writeLibrary, mergeSteamGames } from "@/lib/library-storage";
 import { useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { Loader2, AlertTriangle, Gamepad2 } from "lucide-react";
@@ -78,29 +78,12 @@ const AuthCallback = () => {
 
         // 3. Merge into existing library (skip apps already there)
         const existingRaw = localStorage.getItem(STORAGE_KEY);
-        const existing: Game[] = existingRaw ? JSON.parse(existingRaw) : [];
-        const existingAppIds = new Set(
-          existing.map((g) => g.steamAppId).filter((x): x is number => !!x),
-        );
-
-        const now = Date.now();
-        const newGames: Game[] = list
-          .filter((s) => !existingAppIds.has(s.appId))
-          .map((s) => ({
-            id: crypto.randomUUID(),
-            title: s.title,
-            cover: s.cover,
-            path: s.launchPath,
-            lastPlayedAt: s.lastPlayedAt,
-            steamAppId: s.appId,
-            addedAt: now,
-          }));
-
-        const merged = [...newGames, ...existing];
-        writeLibrary(merged);
+        const existing: Game[] = readLibrary();
+        const merged = mergeSteamGames(existing, list, false);
+        writeLibrary(merged, localStorage, { expectedRaw: existingRaw });
 
         toast.success("Welcome!", {
-          description: `${newGames.length} new games added · ${list.length} total in your Steam library`,
+          description: `${merged.length - existing.length} new games added · ${list.length} total in your Steam library`,
         });
 
         navigate("/", { replace: true });

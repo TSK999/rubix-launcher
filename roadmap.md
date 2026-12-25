@@ -38,3 +38,10 @@
 - [x] Correct shared square artwork and manual crop positioning; approved Media unchanged.
 - [x] 110 tests pass (original 105 plus five targeted tests); six browser checks verify mixed-library visibility, square images, crop controls, reload, Desktop, Search and resume presentation. Windows upgrade remains unverified.
 - [x] RC2 installer packaged and integrity checked; checksum and limitations in RC2 report.
+
+# P0 custom-game recovery
+- [x] Reproduced pre-1.9.1 startup empty write; historical demo overwrites and rotating backup hazards documented. Exact incident cause remains blocked on actual historical records.
+- [x] Both Steam paths use additive merge; guard stale snapshots and unexpected ID removal, retain immutable first snapshot plus bounded structural history; explicit deletion remains supported.
+- [x] Delivered read-only WAL/SST/Snappy extraction kit and reviewed additive apply/undo proposal. No actual recovery claimed.
+- [ ] Actual historical extraction, missing-ID/customization/blob recovery and Windows verification await the user running the kit and supplying reviewed output.
+- [x] 119 app tests, five forensic tests and three populated-browser checks pass. Windows upgrade/cold offline startup are unverified.
