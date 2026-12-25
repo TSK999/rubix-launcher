@@ -8,6 +8,13 @@
       "when": 1797023434843,
       "tag": "0000_player_connected",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1798160973403,
+      "tag": "0001_player_save_preferences_non_retryable_conflict",
+      "breakpoints": true
     }
   ]
 }

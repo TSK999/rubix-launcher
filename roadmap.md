@@ -13,7 +13,8 @@
 # Stabilisation (no version bump, no features)
 - [x] Player startup: installers were compiled in development mode (loads http://127.0.0.1:1420). Rebuilt with `tauri/custom-protocol`; interface now embedded. Not run on Windows here.
 - [x] Launcher login gate reviewed: unchanged since 1.9.0, restores stored session, otherwise /login; stale signed-out result fixed; 3 gate tests added (90 tests pass).
-- [x] New installers: RUBIX-Launcher-Setup-1.9.1-startup-fix.exe, Rubix-Player-Setup-0.5.1-startup-fix.exe.
+- [x] New installers: RUBIX-Launcher-Setup-1.9.1-startup-fix.exe, Rubix-Player-Setup-0.5.1-startup-fix-2.exe.
+- [x] Login P0: accepted sign-ins looked failed because every data request returned 504 from 00:57 to 01:08 UTC. Cause: `player_save_preferences` raised SQLSTATE 40001, which the Data API retries forever, exhausting its pool once the fixed Player started. Function now raises PT409; timeouts stopped; Player accepts PT409 (175 tests); packaged Launcher run here: fresh login, sign-out/in twice, restart with session, expired session → login with library kept.
 - [ ] Windows run of both installers, Player↔Launcher commands, controllers, audio: needs the user's machine.
 - [ ] Lost library recovery: needs a copy of the affected Windows profile folder.
 - [ ] Player source still not pushed to TSK999/Rubix-player-IOS (no write access).
