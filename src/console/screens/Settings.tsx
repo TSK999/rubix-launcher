@@ -12,6 +12,8 @@ import { SOURCE_LABEL, formatBytes } from "../data";
 import { ostApi, rescanSoundtracks, useOstEntries, useOstProgress } from "../autoOst";
 import { ActionRow, InfoRow, StepperRow, ToggleRow, Unavailable } from "../ui";
 import { AUDIO_ACCEPT, canPlayAudio, storeFile } from "../customization";
+import { STORAGE_KEY } from "@/lib/game-types";
+import { downloadLibrary, exportLibrary, importLibrary, parseLibraryArchive, type LibraryArchive } from "@/lib/library-transfer";
 import { playSfx } from "../sfx";
 import { useSystemInfo } from "./WelcomeHub";
 
@@ -142,6 +144,10 @@ export const Settings = () => {
   const s = useConsoleSettings();
   const pad = usePad();
   const native = window.rubix?.console;
+  const [backup, setBackup] = useState<LibraryArchive | null>(null);
+  const [importReview, setImportReview] = useState<{ archive: LibraryArchive; raw: string | null } | null>(null);
+  const [transferBusy, setTransferBusy] = useState(false);
+  const importInput = useRef<HTMLInputElement>(null);
   const [category, setCategory] = useState<Category>("Display");
   const [fullscreen, setFullscreen] = useFullscreen();
   const [capturing, setCapturing] = useState(false);
@@ -312,6 +318,25 @@ export const Settings = () => {
     "Game library": (
       <>
         {counts.length ? counts.map(([label, n]) => <InfoRow key={label} label={label} value={n} />) : <InfoRow label="Games" value="None yet" />}
+        <ActionRow label="Prepare complete library export" disabled={transferBusy} onClick={() => {
+          setTransferBusy(true); setBackup(null);
+          void exportLibrary([...c.playtimes.values()]).then(setBackup).catch(e => toast.error(e.message)).finally(() => setTransferBusy(false));
+        }} />
+        {backup && <ActionRow label="Download library backup" hint={`${backup.games.length} games, artwork and soundtrack uploads included. Account playtime is included as a reference snapshot; it remains attached to your account.`} onClick={() => downloadLibrary(backup)} />}
+        <input ref={importInput} type="file" accept=".json,application/json" aria-label="Library archive file" className="hidden" onChange={e => {
+          const file = e.target.files?.[0]; e.target.value = ""; if (!file) return;
+          if (file.size > 256 * 1024 * 1024) { toast.error("Archive exceeds 256 MB"); return; }
+          void file.text().then(text => setImportReview({ archive: parseLibraryArchive(text), raw: localStorage.getItem(STORAGE_KEY) })).catch(e => toast.error(e.message));
+        }} />
+        <ActionRow label="Review library import" disabled={transferBusy} onClick={() => importInput.current?.click()} />
+        {importReview && <>
+          <InfoRow label="Import review" value={`${importReview.archive.games.filter(g => !c.games.some(x => x.id === g.id)).length} new games · existing games/overrides stay unchanged`} />
+          <ActionRow label="Confirm additive import" disabled={transferBusy} onClick={() => {
+            setTransferBusy(true);
+            void importLibrary(importReview.archive, importReview.raw).then(n => { setImportReview(null); toast.success(`${n} games imported. Existing records and overrides were preserved.`); }).catch(e => toast.error(e.message)).finally(() => setTransferBusy(false));
+          }} />
+          <ActionRow label="Cancel library import" disabled={transferBusy} onClick={() => setImportReview(null)} />
+        </>}
         <ActionRow label="Open Game Library" onClick={() => c.openView({ type: "library" })} />
         <ActionRow
           label="Show hidden games on home again"

@@ -85,6 +85,7 @@ export const ControlCentre = () => {
     home: <>
       {game && <ActionRow label={`Resume ${titleOf(game, c.customs[game.id] ?? {})}`} onClick={() => void c.resume(game)} />}
       <ActionRow label="Go to the home screen" onClick={() => { close(); c.goHome(); }} />
+      {game && <Unavailable>Overlay works with windowed/borderless games. Exclusive fullscreen may hide it. Steam Input or Windows may also handle PS/Guide; the game may still receive controller input. No injection or suspension is used.</Unavailable>}
       {game && <>
         <InfoRow label="Game memory" value={`${Math.round((c.sessions.data?.sessions.find(s => s.id === game.id)?.memory || 0) / 1048576)} MB`} />
         {window.rubix?.screenshots && <ActionRow label="Take screenshot" onClick={() => {
@@ -110,7 +111,7 @@ export const ControlCentre = () => {
         {!gameNative.available && <InfoRow label="Game pause" value="Not available — use the game's pause menu" />}
         <ActionRow label={confirmClose ? 'Confirm close game' : 'Close game'} danger onClick={() => {
           if (!confirmClose) { setConfirmClose(true); return; }
-          void native?.closeGame?.({ exePath: game.path }).then(res => { setConfirmClose(false); if (!res.ok) toast.error(res.error || 'Game refused to close'); else toast('Close requested — save any in-game prompts.'); });
+          void native?.closeGame?.({ exePath: c.sessions.data?.sessions.find(s => s.id === game.id)?.exePath || game.path }).then(res => { setConfirmClose(false); if (!res.ok) toast.error(res.error || 'Game refused to close'); else toast('Close requested — save any in-game prompts.'); });
         }} />
         {confirmClose && <ActionRow label="Cancel close" onClick={() => setConfirmClose(false)} />}
       </>}
@@ -127,7 +128,7 @@ export const ControlCentre = () => {
           <NavButton aria-label={`Resume ${title}`} className="rounded-full bg-foreground/10 px-5 py-3" onClick={() => void c.resume(g)}>Resume</NavButton>
           <NavButton aria-label={closeId === g.id ? `Confirm close ${title}` : `Close ${title}`} disabled={!session.supported || !session.window} className="rounded-full bg-foreground/10 px-5 py-3 text-destructive" onClick={() => {
             if (closeId !== g.id) { setCloseId(g.id); return; }
-            void native?.closeGame?.({ exePath: g.path }).then(res => { setCloseId(null); if (!res.ok) toast.error(res.error || "Game refused to close"); else { toast("Close requested — answer any in-game prompts."); void c.sessions.refetch(); } }).catch(() => toast.error("Could not request close"));
+            void native?.closeGame?.({ exePath: session.exePath || g.path }).then(res => { setCloseId(null); if (!res.ok) toast.error(res.error || "Game refused to close"); else { toast("Close requested — answer any in-game prompts."); void c.sessions.refetch(); } }).catch(() => toast.error("Could not request close"));
           }}> {closeId === g.id ? "Confirm close" : "Close"}</NavButton>
           {closeId === g.id && <NavButton className="rounded-full px-3 py-3" onClick={() => setCloseId(null)}>Cancel</NavButton>}
         </div>;
@@ -306,7 +307,7 @@ export const ControlCentre = () => {
                   setConfirmPower(null);
                   setCloseId(null);
                 }}
-                onClick={() => (sc.id === "home" ? c.goHome() : setActive(sc.id))}
+                onClick={() => setActive(sc.id)}
                 className={cn(
                   "relative grid h-16 w-16 place-items-center rounded-full focus:bg-foreground focus:text-background",
                   active === sc.id ? "bg-foreground/25" : "bg-foreground/10",

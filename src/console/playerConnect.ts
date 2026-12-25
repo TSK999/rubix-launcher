@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import type { Json } from "@/integrations/supabase/types";
-import { validLibraryPage, type LibraryPage } from "./playerLibrary";
+import { catalogueArtworkIds, validLibraryPage, type LibraryPage } from "./playerLibrary";
 import { makeCommand, validPresence, validState, type CommandType, type ConnectState, type DevicePresence, type CommandAck } from "./playerProtocol";
 
 /** Reject stale or replayed epochs, including progress from a previous playback session. */
@@ -64,8 +64,13 @@ export function usePlayerConnect(userId?: string) {
       if (!expected || event.version !== 1 || event.sourceDeviceId !== expected.peer || event.targetDeviceId !== id || event.scope !== expected.scope || !validLibraryPage(event.data)) return;
       libraryRequests.delete(event.commandId);
       if (event.scope === "artwork" && event.data.image && expected.id) { const image = event.data.image; setArtworks(old => ({ ...old, [expected.id!]: image })); }
-      if (event.data.items) for (const item of event.data.items.slice(0, 8)) {
-        if (item.coverArt) void send(expected.peer, 'library_request', { scope: 'artwork', id: item.coverArt }).catch(() => {});
+      if (event.data.items) {
+        const ids = catalogueArtworkIds(event.data);
+        // Serial requests respect the existing ACK limit and cover every visible catalogue item.
+        void (async () => { for (const artId of ids) {
+          if (stopped || latestLibrary !== event.commandId) break;
+          try { await send(expected.peer, 'library_request', { scope: 'artwork', id: artId }); } catch { /* portrait remains unavailable, playback unaffected */ }
+        } })();
       }
       if (event.scope === "artwork" && event.data.image && latestArtwork.get(expected.peer) === event.commandId) setArtwork({ deviceId: expected.peer, image: event.data.image });
       else if (latestLibrary === event.commandId) setLibrary({ deviceId: expected.peer, scope: event.scope, data: event.data });

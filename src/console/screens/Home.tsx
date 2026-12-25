@@ -65,6 +65,7 @@ const Tile = memo(function Tile({
   onConfirm,
   children,
   navDefault,
+  gameId,
 }: {
   active: boolean;
   label: string;
@@ -72,10 +73,12 @@ const Tile = memo(function Tile({
   onConfirm: () => void;
   children: React.ReactNode;
   navDefault?: boolean;
+  gameId?: string;
 }) {
   return (
     <NavButton
       aria-label={label}
+      data-game-tile={gameId}
       navDefault={navDefault}
       onFocus={onSelect}
       onClick={onConfirm}
@@ -138,6 +141,7 @@ export const Home = () => {
           {tiles.map((g) => (
             <Tile
               key={g.id}
+              gameId={g.id}
               active={c.homeTile === g.id}
               label={titleOf(g, c.customs[g.id] ?? {})}
               onSelect={() => c.setHomeTile(g.id)}

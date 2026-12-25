@@ -843,3 +843,15 @@ All colors MUST be HSL.
     }
   }
 }
+
+@layer components {
+  @keyframes console-launch-reveal {
+    from { clip-path: var(--launch-origin, inset(10% 75% 65% 5% round 1rem)); transform: scale(.96); }
+    to { clip-path: inset(0 round 0); transform: scale(1); }
+  }
+  @keyframes console-launch-pulse { 0%,100% { transform: translateX(-100%); } 50% { transform: translateX(300%); } }
+  .console-launch-reveal { animation: console-launch-reveal .65s cubic-bezier(.22,1,.36,1) both; }
+  .console-launch-pulse { animation: console-launch-pulse 2.5s ease-in-out infinite; }
+  body[data-console-launching="1"] [data-sonner-toaster],
+  body[data-console-launching="1"] [data-radix-toast-viewport] { visibility: hidden; pointer-events: none; }
+}

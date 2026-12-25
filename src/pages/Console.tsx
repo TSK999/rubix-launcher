@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { Loader2, Gamepad2, Search as SearchIcon, Settings as SettingsIcon } from "lucide-react";
+import { useEffect, useState, useRef, useLayoutEffect } from "react";
+import { Gamepad2, Search as SearchIcon, Settings as SettingsIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { ConsoleProvider, SECTIONS, useConsole, type Section } from "@/console/ConsoleContext";
 import { FocusScope, Glyph, NavButton, useAction, useGlobalAction } from "@/console/Focus";
@@ -124,11 +124,24 @@ const SectionSwitcher = () => {
 const LaunchTransition = () => {
   const c = useConsole();
   const game = c.launching;
+  const [origin, setOrigin] = useState("inset(10% 75% 65% 5% round 1rem)");
+  useLayoutEffect(() => {
+    if (!game) return;
+    const tile = document.querySelector(`[data-game-tile="${CSS.escape(game.id)}"]`);
+    if (!tile) return;
+    const box = tile.getBoundingClientRect();
+    setOrigin(`inset(${box.top}px ${Math.max(0, innerWidth-box.right)}px ${Math.max(0, innerHeight-box.bottom)}px ${box.left}px round 1rem)`);
+  }, [game]);
+  useEffect(() => {
+    if (!game) return;
+    document.body.dataset.consoleLaunching = "1";
+    return () => { delete document.body.dataset.consoleLaunching; };
+  }, [game]);
   if (!game) return null;
   const custom = c.customs[game.id] ?? {};
   return (
     <FocusScope onBack={c.cancelLaunch} className="console-fade-in-fast fixed inset-0 z-[80] grid place-items-center bg-background" role="status" aria-label="Launching game">
-      <div className="console-drift absolute inset-0 opacity-60">
+      <div className="console-launch-reveal absolute inset-0 opacity-80" style={{ "--launch-origin": origin } as React.CSSProperties}>
         <Art slot="background" sources={artworkFor(game, custom).background} alt="" eager className="h-full w-full object-cover" />
       </div>
       <div className="absolute inset-0 bg-gradient-to-t from-background via-background/40 to-background/70" />
@@ -136,9 +149,10 @@ const LaunchTransition = () => {
         <Art slot="logo" sources={artworkFor(game, custom).logo} alt="" eager className="mx-auto max-h-40 max-w-[70vw] object-contain">
           <h1 className="text-7xl font-light">{titleOf(game, custom)}</h1>
         </Art>
-        <Loader2 className="mx-auto mt-8 h-6 w-6 animate-spin text-foreground/60" aria-hidden="true" />
+        <p className="mt-8 text-sm uppercase tracking-[0.28em] text-foreground/60">Preparing your game</p>
+        <div className="mx-auto mt-5 h-px w-40 overflow-hidden bg-foreground/10"><div className="console-launch-pulse h-full w-1/3 bg-foreground/50" /></div>
       </div>
-      <NavButton navDefault aria-label="Return to Console" onClick={c.cancelLaunch} className="absolute bottom-[5vh] rounded-full bg-foreground/10 px-6 py-3 text-sm text-foreground/65 focus:bg-foreground focus:text-background">Return to Console</NavButton>
+      <NavButton navDefault aria-label="Return to Console" onClick={c.cancelLaunch} className="absolute bottom-[5vh] rounded-md border border-foreground/20 px-6 py-3 text-sm text-foreground/65 focus:bg-foreground/10 focus:text-foreground focus:shadow-none">Return to Console</NavButton>
     </FocusScope>
   );
 };
@@ -147,6 +161,9 @@ const Shell = () => {
   const c = useConsole();
   const settings = useConsoleSettings();
   const pad = usePad();
+  const controlOpen = useRef(false); controlOpen.current = c.controlCentre;
+  const lastNativeHome = useRef(0);
+  const consoleState = useRef(c); consoleState.current = c;
   const [startup, setStartup] = useState(() => {
     try {
       return settings.startupSequence && sessionStorage.getItem(STARTUP_SEEN) !== "1";
@@ -183,7 +200,12 @@ const Shell = () => {
     const native = window.rubix?.console;
     if (!native) return;
     void native.setOverlayShortcut(settings.overlayShortcut || null);
-    const off = native.onOverlayShortcut(() => c.setControlCentre(true));
+    const off = native.onOverlayShortcut(() => {
+      lastNativeHome.current = Date.now();
+      const current = consoleState.current;
+      if (controlOpen.current) { const game = current.games.find(g => current.sessions.data?.sessions.some(s => s.id === g.id && s.running)); if (game) void current.resume(game); else current.setControlCentre(false); }
+      else current.setControlCentre(true);
+    });
     return () => {
       off();
       void native.setOverlayShortcut(null);
@@ -199,7 +221,11 @@ const Shell = () => {
     return () => { void native.homeWatch!(false); };
   }, []);
 
-  useGlobalAction("home", () => c.setControlCentre(!c.controlCentre));
+  useGlobalAction("home", () => {
+    if (Date.now() - lastNativeHome.current < 500) return; // Native and browser may observe the same PS press.
+    if (c.controlCentre) { const game = c.games.find(g => c.sessions.data?.sessions.some(s => s.id === g.id && s.running)); if (game) void c.resume(game); else c.setControlCentre(false); }
+    else c.setControlCentre(true);
+  });
 
   const nativeOverlay = c.controlCentre && !!c.sessions.data?.sessions?.some(s => s.running);
   useEffect(() => {

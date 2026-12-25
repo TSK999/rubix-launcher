@@ -25,9 +25,9 @@ vi.mock('@/console/sessions',async importOriginal => ({...await importOriginal<a
 vi.mock('@/console/audio',()=>({ThemeMusicManager:class { state={}; subscribe=()=>()=>{};getState=()=>this.state;setMasterVolume(){}setAmbientVolume(){}setSuppressed=h.suppress;select(){}dispose(){}unlock(){} }}));
 import { ConsoleProvider, useConsole } from '@/console/ConsoleContext';
 function Probe(){h.ctx=useConsole(); return <div>{h.ctx.launching ? 'launching':'idle'}</div>;}
-const mount=()=>render(<MemoryRouter><ConsoleProvider><Probe /></ConsoleProvider></MemoryRouter>);
+const mount=()=>{ if (!h.refetch.getMockImplementation()) h.refetch.mockImplementation(async()=>({data:h.scan})); return render(<MemoryRouter><ConsoleProvider><Probe /></ConsoleProvider></MemoryRouter>); };
 const game={id:'g',title:'Game',path:'C:\\Games\\Game.exe'} as any;
-afterEach(()=>{cleanup();vi.useRealTimers();vi.clearAllMocks();h.scan={ok:true,sessions:[],freeMem:8*1024**3};delete window.rubix;});
+afterEach(()=>{cleanup();vi.useRealTimers();vi.clearAllMocks();h.refetch.mockReset();h.scan={ok:true,sessions:[],freeMem:8*1024**3};delete window.rubix;});
 it('clears a rejected launch and leaves the saved library intact',async()=>{
   const library='[{"id":"keep","title":"Manual game"}]';localStorage.setItem('rubix-launcher-games',library);
   h.launch.mockRejectedValueOnce(Error('missing executable'));mount();
@@ -36,7 +36,7 @@ it('clears a rejected launch and leaves the saved library intact',async()=>{
 });
 it('escape invalidates an in-flight result without changing game history',async()=>{
   let complete:any;h.launch.mockImplementationOnce(()=>new Promise(resolve=>complete=resolve));mount();
-  act(()=>h.ctx.launch(game));expect(h.ctx.launching.id).toBe('g');
+  await act(async()=>{ await h.ctx.launch(game); });expect(h.ctx.launching.id).toBe('g');
   act(()=>h.ctx.cancelLaunch());await act(async()=>complete({ok:true}));
   expect(h.ctx.launching).toBeNull();expect(h.update).not.toHaveBeenCalled();
 });
@@ -52,11 +52,11 @@ it('waits for a responsive window and hands off once, not on a timer',async()=>{
   h.scan={...h.scan};await act(async()=>view.rerender(<MemoryRouter><ConsoleProvider><Probe /></ConsoleProvider></MemoryRouter>));expect(h.focus).toHaveBeenCalledTimes(1);
 });
 it('bounds a slow launch and never terminates a process on timeout',async()=>{
-  vi.useFakeTimers();h.launch.mockImplementationOnce(()=>new Promise(()=>{}));mount();act(()=>h.ctx.launch(game));
+  vi.useFakeTimers();h.launch.mockImplementationOnce(()=>new Promise(()=>{}));mount();await act(async()=>{ await h.ctx.launch(game); });
   act(()=>vi.advanceTimersByTime(180000));expect(h.ctx.launching).toBeNull();expect(h.update).not.toHaveBeenCalled();
 });
 it('never starts a duplicate when the current scan reports a running game',async()=>{
-  h.scan={...h.scan,sessions:[{id:'g',running:true,window:true,responsive:true}]};mount();act(()=>h.ctx.launch(game));expect(h.launch).not.toHaveBeenCalled();
+  h.scan={...h.scan,sessions:[{id:'g',running:true,window:true,responsive:true}]};mount();await act(async()=>h.ctx.launch(game));expect(h.launch).not.toHaveBeenCalled();
 });
 
 it('keeps a live launcher-managed session and music suppression after the readiness deadline', async () => {
@@ -71,4 +71,16 @@ it('keeps a live launcher-managed session and music suppression after the readin
   view.rerender(<MemoryRouter><ConsoleProvider><Probe /></ConsoleProvider></MemoryRouter>);
   expect(window.rubix!.console!.restore).toHaveBeenCalledTimes(1);
   expect(h.suppress).toHaveBeenCalledWith('launch',false);
+});
+
+it('keeps native loading presentation on an unrelated window blur until process readiness', async () => {
+  h.launch.mockResolvedValue({ok:true}); window.rubix={console:{sessions:vi.fn()}} as any;
+  h.refetch.mockResolvedValue({data:h.scan}); mount(); await act(async()=>h.ctx.launch(game));
+  act(()=>window.dispatchEvent(new Event('blur')));
+  expect(h.ctx.launching).not.toBeNull();
+});
+it('blocks a duplicate that appeared after the previous UI scan', async () => {
+  window.rubix={console:{sessions:vi.fn()}} as any;
+  h.refetch.mockResolvedValue({data:{ok:true,sessions:[{id:'g',running:true}],freeMem:8*1024**3}});
+  mount(); await act(async()=>h.ctx.launch(game)); expect(h.launch).not.toHaveBeenCalled();
 });

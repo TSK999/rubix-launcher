@@ -60,6 +60,7 @@ export function PlayerControls({ compact = true }: { compact?: boolean }) {
     {loading && <p role="status" className="flex items-center gap-3 py-6 text-foreground/55"><Loader2 className="h-5 w-5 animate-spin" />Loading Player library…</p>}
     {catalogError && <Unavailable>{catalogError}</Unavailable>}
     {!loading && !catalogError && player.library?.data.name && <h2 className="mb-4 text-2xl font-light">{player.library.data.name}</h2>}
+    {!loading && !catalogError && player.library?.scope === "artists" && player.library.data.items?.length && !player.library.data.items.some(item => item.coverArt) ? <p className="text-sm text-foreground/50">This Player version does not supply artist portraits. Playback and browsing remain available.</p> : null}
     {!loading && !catalogError && <div data-nav-row="" className="rubix-scroll-dark flex gap-5 overflow-x-auto p-2 pb-5">
       {player.library?.data.items?.map(item => <NavButton key={item.id} data-catalog-id={item.id} className="w-44 shrink-0 rounded-xl p-2 text-left focus:bg-foreground/10" onClick={e => {
         selected.current = e.currentTarget; selectedId.current = item.id;

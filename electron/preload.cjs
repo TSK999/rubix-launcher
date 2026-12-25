@@ -84,6 +84,7 @@ contextBridge.exposeInMainWorld("rubix", {
       ipcRenderer.on("console:player-local-event", handler);
       return () => ipcRenderer.removeListener("console:player-local-event", handler);
     },
+    artworkDiscover: (payload) => ipcRenderer.invoke("console:artwork-discover", payload),
     artworkGet: (payload) => ipcRenderer.invoke("console:artwork-get", payload),
     sessions: (games) => ipcRenderer.invoke("console:sessions", games),
     resumeGame: (payload) => ipcRenderer.invoke("console:resume-game", payload),

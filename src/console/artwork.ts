@@ -1,6 +1,7 @@
 import type { Game } from '@/lib/game-types';
 import type { GameCustomization } from './customization';
 
+const squareArt = new Map<string, string>();
 export type ArtSlot = 'cover' | 'background' | 'logo';
 export const steamArt = (id: number, file: string) => `https://cdn.akamai.steamstatic.com/steam/apps/${id}/${file}`;
 export const verifiedSteamId = (id?: number) => Number.isInteger(id) && id! > 0 && id! <= 2147483647;
@@ -9,7 +10,7 @@ export function artworkFor(g: Game, c: GameCustomization) {
   const steam = (file: string) => verifiedSteamId(g.steamAppId) ? steamArt(g.steamAppId!, file) : undefined;
   const list = (...xs: (string | undefined)[]) => [...new Set(xs.filter((x): x is string => !!x))];
   return {
-    cover: list(c.cover, g.cover, steam('library_600x900.jpg'), steam('header.jpg')),
+    cover: list(c.cover, squareArt.get(g.id), g.cover?.includes('steamstatic.com') ? undefined : g.cover),
     background: list(c.background, steam('library_hero.jpg'), g.cover, c.cover),
     logo: list(c.logo, steam('logo.png')),
   };
@@ -43,6 +44,14 @@ export async function cacheArtwork(url: string, refresh = false) {
 /** Two serial workers; cancellation stops scheduling and never alters library/customizations. */
 export async function warmArtwork(games: Game[], customs: Record<string, GameCustomization>, signal: AbortSignal) {
   if (!window.rubix?.console?.artworkGet) return;
+  for (const game of games.slice(0, 16)) {
+    if (signal.aborted) return;
+    if (customs[game.id]?.cover || squareArt.has(game.id)) continue;
+    const result = await window.rubix?.console?.artworkDiscover?.({ title: game.title, ...(verifiedSteamId(game.steamAppId) ? { steamAppId: game.steamAppId } : {}) });
+    if (result?.ok && result.dataUrl) { squareArt.set(game.id, result.dataUrl);
+      let size = [...squareArt.values()].reduce((n,s) => n+s.length,0);
+      for (const [id,image] of squareArt) { if (squareArt.size <= 32 && size <= 32*1024**2) break; squareArt.delete(id); size -= image.length; } window.dispatchEvent(new Event('rubix:artwork-discovered')); }
+  }
   const urls = [...new Set(games.flatMap(g => Object.values(artworkFor(g, customs[g.id] ?? {})).flat()))]
     .filter(url => /^https:\/\/cdn\.akamai\.steamstatic\.com\/steam\/apps\/\d+\//.test(url));
   let cursor = 0;

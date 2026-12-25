@@ -8,11 +8,15 @@ const validPath = p => typeof p === 'string' && p.length <= 2048 && path.win32.i
 function windows(action, paths = []) {
   if (!isWin) return Promise.resolve({ ok: false, error: 'Requires Windows desktop.' });
   const config = Buffer.from(JSON.stringify({ action, paths })).toString('base64');
-  return new Promise(resolve => execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-File', path.join(__dirname, 'console-windows.ps1'), '-Config', config], { windowsHide: true, timeout: 10000, maxBuffer: 2 * 1024 * 1024 }, (err, stdout) => {
+  // PowerShell cannot open a .ps1 inside app.asar. Node reads it and passes its contents.
+  const source = fs.readFileSync(path.join(__dirname, 'console-windows.ps1'), 'utf8').replace('param([string]$Config)', '$Config = $env:RUBIX_SCAN_CONFIG');
+  const encoded = Buffer.from(source, 'utf16le').toString('base64');
+  return new Promise(resolve => execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', encoded], { windowsHide: true, timeout: 10000, maxBuffer: 2 * 1024 * 1024, env: { ...process.env, RUBIX_SCAN_CONFIG: config } }, (err, stdout) => {
     if (err) return resolve({ ok: false, error: 'Windows native information is unavailable.' });
     try { resolve(JSON.parse(stdout.trim())); } catch { resolve({ ok: false, error: 'Could not read Windows native information.' }); }
   }));
 }
+const steamGames = require('./console-steam-paths.cjs');
 const noNative = { available: false, on() {}, request: async () => ({ ok: false, error: 'Requires Windows desktop.' }) };
 module.exports = function register(getWindow, native = noNative) {
   const handle = (name, handler) => ipcMain.handle(name, (e, ...args) => {
@@ -22,13 +26,42 @@ module.exports = function register(getWindow, native = noNative) {
   });
   let allowed = new Set();
   let bounds = null, fullscreen = false, maximized = false;
+  const setOverlay = value => {
+    const w = getWindow();
+    if (!w || w.isDestroyed() || typeof value !== 'boolean') return { ok: false };
+    if (value && !bounds) {
+      bounds = w.getBounds(); fullscreen = w.isFullScreen(); maximized = w.isMaximized();
+      const area = screen.getDisplayMatching(bounds).workArea;
+      w.setFullScreen(false); if (maximized) w.unmaximize();
+      const height = Math.min(560, area.height);
+      w.setBounds({ x: area.x, y: area.y + area.height - height, width: area.width, height });
+      w.setAlwaysOnTop(true, 'floating'); if (w.isMinimized()) w.restore(); w.show(); w.focus();
+    } else if (!value && bounds) {
+      w.setAlwaysOnTop(false); w.setBounds(bounds); bounds = null;
+      if (maximized) w.maximize(); if (fullscreen) w.setFullScreen(true);
+    }
+    return { ok: true };
+  };
   const file = () => path.join(app.getPath('userData'), 'console-sessions.json');
   let sessions = {};
   try { const value = JSON.parse(fs.readFileSync(file(), 'utf8')); if (value && typeof value === 'object' && !Array.isArray(value)) sessions = value; } catch {}
-  const steamRunning = appId => new Promise(resolve => {
-    if (!isWin || !Number.isInteger(appId) || appId < 1 || appId > 2147483647) return resolve(false);
-    execFile('reg.exe', ['query', `HKCU\\Software\\Valve\\Steam\\Apps\\${appId}`, '/v', 'Running'], { timeout: 2500, windowsHide: true }, (_err, out) => resolve(/Running\s+REG_DWORD\s+0x1\b/i.test(String(out))));
-  });
+  let registryPending, registryAt = 0;
+  const steamStates = () => {
+    if (registryPending && Date.now() - registryAt < 1000) return registryPending;
+    registryAt = Date.now();
+    registryPending = new Promise(resolve => {
+      if (!isWin) return resolve(new Map());
+      execFile('reg.exe', ['query', 'HKCU\\Software\\Valve\\Steam\\Apps', '/s'], { timeout: 2500, windowsHide: true, maxBuffer: 2 * 1024 * 1024 }, (_err, out) => {
+        const states = new Map(); let id;
+        for (const line of String(out || '').split(/\r?\n/)) {
+          const key = /\\Apps\\(\d+)\s*$/i.exec(line); if (key) id = Number(key[1]);
+          if (id && /Running\s+REG_DWORD\s+0x1\b/i.test(line)) states.set(id, true);
+        }
+        resolve(states);
+      });
+    });
+    return registryPending;
+  };
   const save = () => { try { fs.writeFileSync(file() + '.tmp', JSON.stringify(sessions)); fs.renameSync(file() + '.tmp', file()); } catch {} };
   let scanPending = null;
   const scan = paths => {
@@ -37,29 +70,41 @@ module.exports = function register(getWindow, native = noNative) {
     const job = windows('scan', paths).finally(() => { if (scanPending?.job === job) scanPending = null; });
     scanPending = { key, job }; return job;
   };
-  handle('console:sessions', async (_e, games) => {
+  let latestGames = [], backgroundScan = false;
+  const reconcile = async (_e, games) => {
     if (!Array.isArray(games) || games.length > 500 || games.some(g => !g || typeof g.id !== 'string' || !g.id.length || g.id.length > 200 || ['__proto__', 'constructor', 'prototype'].includes(g.id) || (g.exePath !== undefined && typeof g.exePath !== 'string'))) return { ok: false, error: 'Invalid library.' };
+    latestGames = games;
+    const installed = isWin && games.some(g => Number.isInteger(g.steamAppId)) ? await steamGames() : [];
+    const directories = games.map(g => installed.find(i => i.appId === g.steamAppId)?.directory).filter(Boolean);
     const paths = games.filter(g => validPath(g.exePath)).map(g => g.exePath);
     allowed = new Set(paths.map(p => p.toLowerCase()));
-    const result = await scan([...new Set(paths)]);
+    const result = await scan([...new Set([...paths, ...directories])]);
     if (!result.ok) return { ...result, sessions: [] };
     const processes = result.processes || [];
     const now = Date.now();
-    const steamStates = new Map();
-    let cursor = 0;
-    await Promise.all([0,1,2,3].map(async () => { while (cursor < games.length) { const g = games[cursor++]; if (Number.isInteger(g.steamAppId) && !steamStates.has(g.steamAppId)) { const job = steamRunning(g.steamAppId); steamStates.set(g.steamAppId, job); await job; } } }));
+    const registry = games.some(g => Number.isInteger(g.steamAppId)) ? await steamStates() : new Map();
     for (const game of games) {
-      const matching = processes.filter(p => typeof p.path === 'string' && p.path.toLowerCase() === game.exePath?.toLowerCase());
+      const directory = installed.find(i => i.appId === game.steamAppId)?.directory?.toLowerCase();
+      const matching = processes.filter(p => typeof p.path === 'string' && (p.path.toLowerCase() === game.exePath?.toLowerCase() || (directory && p.path.toLowerCase().startsWith(directory + path.win32.sep))));
       const running = matching.find(p => p.window && p.responsive) || matching[0];
+      if (running && validPath(running.path)) allowed.add(running.path.toLowerCase());
       const old = sessions[game.id];
-      const steam = !running && await steamStates.get(game.steamAppId);
+      const steam = !running && registry.get(game.steamAppId);
       const sameProcess = running ? running.pid === old?.pid && running.processStartedAt === old?.processStartedAt : old?.running;
-      sessions[game.id] = { id: game.id, startedAt: running || steam ? sameProcess && old?.startedAt ? old.startedAt : now : old?.startedAt, lastSeenAt: running || steam ? now : old?.lastSeenAt, running: !!running || !!steam, supported: validPath(game.exePath), memory: matching.length ? matching.reduce((n,p) => n + (p.memory || 0), 0) : undefined, cpuSeconds: running?.cpuSeconds, window: !!running?.window, responsive: !!running?.responsive, pid: running?.pid, processStartedAt: running?.processStartedAt };
+      sessions[game.id] = { id: game.id, startedAt: running || steam ? sameProcess && old?.startedAt ? old.startedAt : now : old?.startedAt, lastSeenAt: running || steam ? now : old?.lastSeenAt, running: !!running || !!steam, supported: validPath(running?.path || game.exePath), exePath: running?.path, memory: matching.length ? matching.reduce((n,p) => n + (p.memory || 0), 0) : undefined, cpuSeconds: running?.cpuSeconds, window: !!running?.window, responsive: !!running?.responsive, pid: running?.pid, processStartedAt: running?.processStartedAt };
     }
     for (const key of Object.keys(sessions)) if (!games.some(g => g.id === key)) delete sessions[key];
     save();
     return { ok: true, sessions: Object.values(sessions), freeMem: os.freemem(), totalMem: os.totalmem() };
-  });
+  };
+  handle('console:sessions', reconcile);
+  const monitor = setInterval(async () => {
+    if (backgroundScan || !latestGames.length) return;
+    backgroundScan = true;
+    try { await reconcile(null, latestGames); } catch {} finally { backgroundScan = false; }
+  }, 5000);
+  monitor.unref?.();
+  app.on?.('before-quit', () => clearInterval(monitor));
   const action = async (type, payload) => {
     if (!validPath(payload?.exePath) || !allowed.has(payload.exePath.toLowerCase())) return { ok: false, error: 'This game has no supported local executable. Use Alt+Tab.' };
     return windows(type, [payload.exePath]);
@@ -87,31 +132,17 @@ module.exports = function register(getWindow, native = noNative) {
   handle('console:unpause-game', (_e, p) => game('unpause', p));
   handle('console:game-volume', (_e, p) => typeof p?.value === 'number' && p.value >= 0 && p.value <= 1 ? game('volume', p, { value: Math.round(p.value * 100) / 100 }) : { ok: false, error: 'Invalid volume.' });
   handle('console:home-watch', (_e, on) => typeof on === 'boolean' ? native.request('home', { on }) : { ok: false, error: 'Invalid value.' });
-  // Home / Guide / PS button pressed while another program is in front: bring Console Mode forward and open the Control Centre.
-  native.on(event => {
-    if (event.event !== 'home') return;
+  // Configure the small overlay BEFORE showing/focusing the fullscreen launcher.
+  const openOverlay = () => {
     const w = getWindow();
     if (!w || w.isDestroyed()) return;
-    if (w.isMinimized()) w.restore();
-    w.show(); w.focus();
-    try { void native.request('activate', { hwnd: w.getNativeWindowHandle().readBigUInt64LE(0).toString() }); } catch {}
+    const wasOpen = !!bounds;
+    if (!wasOpen && Object.values(sessions).some(s => s.running)) setOverlay(true);
+    else if (!wasOpen) { if (w.isMinimized()) w.restore(); w.show(); w.focus(); }
     w.webContents.send('console:overlay-shortcut');
-  });
-  handle('console:overlay-mode', (_e, value) => {
-    const w = getWindow();
-    if (!w || w.isDestroyed() || typeof value !== 'boolean') return { ok: false };
-    if (value && !bounds) {
-      bounds = w.getBounds(); fullscreen = w.isFullScreen(); maximized = w.isMaximized();
-      const area = screen.getDisplayMatching(bounds).workArea;
-      w.setFullScreen(false); if (maximized) w.unmaximize();
-      const height = Math.min(560, area.height);
-      w.setBounds({ x: area.x, y: area.y + area.height - height, width: area.width, height });
-      w.setAlwaysOnTop(true, 'floating'); w.show(); w.focus();
-    } else if (!value && bounds) {
-      w.setAlwaysOnTop(false); w.setBounds(bounds); bounds = null;
-      if (maximized) w.maximize(); if (fullscreen) w.setFullScreen(true);
-    }
-    return { ok: true };
-  });
+  };
+  native.on(event => { if (event.event === 'home') openOverlay(); });
+  handle('console:overlay-mode', (_e, value) => setOverlay(value));
+  return { openOverlay };
 };
 module.exports.validPath = validPath;

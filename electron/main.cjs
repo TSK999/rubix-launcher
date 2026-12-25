@@ -6,6 +6,7 @@ const { spawn } = require("child_process");
 if (!app.requestSingleInstanceLock()) app.exit(0);
 const persistence = require("./persistence.cjs");
 require("./console-artwork.cjs")(() => mainWindow);
+require("./console-artwork-local.cjs")(() => mainWindow);
 persistence.initialize(app);
 const { autoUpdater } = require("electron-updater");
 const log = require("electron-log");
@@ -112,9 +113,10 @@ autoUpdater.on("update-downloaded", (info) => {
   sendUpdateStatus("downloaded", payload);
 });
 
-const consoleNative = require("./console.cjs")(() => mainWindow);
+let consoleSessions;
+const consoleNative = require("./console.cjs")(() => mainWindow, () => consoleSessions.openOverlay());
 const nativeService = require("./native/index.cjs")();
-require("./console-sessions.cjs")(() => mainWindow, nativeService);
+consoleSessions = require("./console-sessions.cjs")(() => mainWindow, nativeService);
 require("./player-connect.cjs")(() => mainWindow);
 require("./khinsider.cjs")();
 
@@ -190,8 +192,10 @@ ipcMain.handle("launch-game", async (_evt, target) => {
     const errorMsg = await shell.openPath(trimmed);
     if (errorMsg) {
       const child = spawn(trimmed, [], { detached: true, stdio: "ignore" });
-      child.unref();
-      return { ok: true, method: "spawn" };
+      return await new Promise(resolve => {
+        child.once('error', error => resolve({ ok: false, error: error.message }));
+        child.once('spawn', () => { child.unref(); resolve({ ok: true, method: "spawn" }); });
+      });
     }
     return { ok: true, method: "openPath" };
   } catch (err) {

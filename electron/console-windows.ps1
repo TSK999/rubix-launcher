@@ -28,7 +28,7 @@ $found = @()
 Get-Process | ForEach-Object {
   try {
     $p = $_
-    if ($p.Path -and $paths -contains $p.Path) {
+    if ($p.Path -and @($paths | Where-Object { $p.Path -eq $_ -or $p.Path.StartsWith($_.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase) }).Count -gt 0) {
       $found += @{path=$p.Path; pid=$p.Id; memory=$p.WorkingSet64; cpuSeconds=$p.CPU; window=($p.MainWindowHandle -ne 0); responsive=($p.MainWindowHandle -ne 0 -and $p.Responding); processStartedAt=([DateTimeOffset]$p.StartTime).ToUnixTimeMilliseconds()}
       if ($c.action -eq 'resume' -and $p.MainWindowHandle -ne 0) {
         [void][RubixWindows]::ShowWindowAsync($p.MainWindowHandle, 9)

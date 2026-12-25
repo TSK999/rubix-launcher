@@ -47,3 +47,15 @@
 - [x] Prepared single-game recovery with live-library validation, duplicate detection, prerequisite immutable undo backup, confirmation-time stale-write guard and guarded undo surviving restart. Six recovery tests pass, including 11 targeted safety scenarios; no installed profile modified here.
 - [ ] Apply Cities recovery on Windows and verify All games visibility. User must explicitly run the supplied repair in installed Launcher; if a matching record already exists, preserve it and investigate filters/visibility rather than duplicate it. Executable and artwork availability remain unverified.
 - [x] 119 app tests, five forensic tests and three populated-browser checks pass. Windows upgrade/cold offline startup are unverified.
+
+# Final 1.9.2 release blockers
+- [x] Include guarded persistence and additive library export/import with uploaded files, current-wins overrides, immediate customization reload and healthier backups. Account playtime export is reference-only; cross-account import is not implemented.
+- [x] Implement archived-script execution with environment config, installed-Steam process mapping, shared duplicate guard and main-process session monitoring; tests pass, real Windows behavior remains unverified.
+- [x] Implement small-overlay-before-focus and explicit Home, mapped Resume, duplicate-event guard; native test coverage and documented exclusive-fullscreen/input limitations, physical controller unverified.
+- [x] Implement tile-origin launch presentation, no spinner/glowing button, native readiness, failure/escape, non-blocking stamp requests and notification suppression; browser checks pass.
+- [x] Implement genuine local Steam square discovery, exact custom-title match, separate bounded cache and manual override preservation; automatic portrait cropping removed. Real Windows cache match not verified.
+- [ ] Broader square discovery awaits an authorized provider key/manual assets; local-only matching is incomplete.
+- [ ] Artist portraits: Launcher discovers supplied opaque references across the catalogue without layout/protocol changes. Existing Player strips artist coverArt; minimal companion change is documented, Player is not modified here.
+- [x] 136 app tests, six Python recovery tests, six running-app checks pass; production build passes. Cohesive final-pass installer and native acceptance checklist prepared; final installer integrity and extracted archive/source synchronization checked; installer/report delivered.
+- [x] Same 84-game browser production benchmark: RC2 median 262.23 ms, candidate 231.32 ms (five samples each). No slowdown reproduced; Windows/1.9.0 acceptance remains open.
+- [ ] Physical Windows/controller/fullscreen/audio/upgrade and timing acceptance: Windows hardware unavailable here.

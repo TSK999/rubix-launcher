@@ -33,8 +33,17 @@ export function writeLibrary(games: Game[], storage: Pick<Storage, 'getItem' | '
       try { storage.setItem(key, JSON.stringify(candidate)); }
       catch (error) { if (!history.length) throw Error(`Could not preserve the initial recovery snapshot; library unchanged. Export a backup before editing. ${error instanceof Error ? error.message : ''}`); }
     }
-    storage.setItem(`${STORAGE_KEY}:backup:v1`, previous);
-    if (JSON.parse(previous).length > 0) storage.setItem(`${STORAGE_KEY}:last-populated:v1`, previous);
+    for (const key of [`${STORAGE_KEY}:backup:v1`, `${STORAGE_KEY}:last-populated:v1`]) {
+      const saved = storage.getItem(key);
+      if (saved !== null) {
+        const list = JSON.parse(saved);
+        if (!Array.isArray(list)) throw Error('Recovery backup is unreadable; library unchanged.');
+        // Never replace a healthier snapshot with one missing any of its permanent IDs.
+        const previousIds = new Set(existing.map(g => g.id));
+        if (list.some(g => !previousIds.has(g.id))) continue;
+      }
+      if (existing.length > 0 || saved === null) storage.setItem(key, previous);
+    }
   }
   storage.setItem(`${STORAGE_KEY}:schema`, '1');
   // One atomic localStorage replacement, only after all recovery prerequisites succeed.

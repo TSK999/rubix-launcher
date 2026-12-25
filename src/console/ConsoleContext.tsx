@@ -90,6 +90,8 @@ export const ConsoleProvider = ({ children }: { children: ReactNode }) => {
   const settings = useConsoleSettings();
   const games = useLibraryGames();
   const customs = useCustomizations();
+  const [artworkRevision, setArtworkRevision] = useState(0);
+  useEffect(() => { const refresh = () => setArtworkRevision(n => n + 1); window.addEventListener("rubix:artwork-discovered", refresh); return () => window.removeEventListener("rubix:artwork-discovered", refresh); }, []);
   const playtimes = useGamePlaytimes();
   const steamInstalled = useSteamInstalled();
   const spotify = useSpotify(user?.id);
@@ -149,6 +151,13 @@ export const ConsoleProvider = ({ children }: { children: ReactNode }) => {
     return (id && games.find((g) => g.id === id)) || null;
   }, [topView, section, homeTile, games]);
 
+  useEffect(() => {
+    if (!themeGame) return;
+    const abort = new AbortController();
+    const timer = window.setTimeout(() => void warmArtwork([themeGame], customs, abort.signal), 600);
+    return () => { abort.abort(); window.clearTimeout(timer); };
+  }, [themeGame, customs]);
+
   const themeAuto = themeGame ? autoUrlOf(themeGame.id) : undefined;
   const themeKey = themeGame ? `${themeGame.id}|${JSON.stringify(customs[themeGame.id]?.soundtrack ?? null)}|${themeAuto ?? ""}` : "ambient";
   useEffect(() => {
@@ -204,11 +213,20 @@ export const ConsoleProvider = ({ children }: { children: ReactNode }) => {
     finishSession();
   }, [finishSession]);
 
-  const launch = useCallback((g: Game) => {
+  const preflight = useRef(false);
+  const launch = useCallback(async (g: Game) => {
+    if (preflight.current) return;
+    preflight.current = true;
+    let latest = sessions.data;
+    try {
+      if (window.rubix?.console?.sessions) latest = (await sessions.refetch()).data ?? latest;
+    } catch { toast.error("Could not check running games", { description: "Use Alt+Tab to check for an existing game before trying again." }); return; }
+    finally { preflight.current = false; }
+    if (window.rubix?.console?.sessions && latest?.ok === false) { toast.error("Game process detection is unavailable", { description: "No second instance was started. Check running games with Alt+Tab." }); return; }
     if (launchedRef.current && !launchedRef.current.seenRunning && !launchedRef.current.blurred) { toast("A game launch is already being tracked. Return to the interface first."); return; }
     finishSession();
-    if (sessions.data?.sessions?.some(s => s.id === g.id && s.running)) { toast("This game is already running. Use Resume or Alt+Tab."); return; }
-    const warning = sessionWarnings(sessions.data?.sessions ?? [], settings.sessionLimit, sessions.data?.freeMem);
+    if (latest?.sessions?.some(s => s.id === g.id && s.running)) { toast("This game is already running. Use Resume or Alt+Tab."); return; }
+    const warning = sessionWarnings(latest?.sessions ?? [], settings.sessionLimit, latest?.freeMem);
     if (warning.overLimit || warning.lowMemory) { toast.error("Close an active game before starting another", { description: warning.lowMemory ? "Less than 2 GB of memory is available." : "Your active-session limit has been reached." }); return; }
     playSfx("confirm");
     setLaunching(g);
@@ -220,7 +238,7 @@ export const ConsoleProvider = ({ children }: { children: ReactNode }) => {
       if (attempt.seenRunning || attempt.blurred) { setLaunching(null); return; }
       cancelLaunch(); toast.error("Game window could not be confirmed", { description: "Check the game launcher or sign-in prompt. No game has been terminated." });
     }, 180000);
-    void launchLibraryGame(g, { args: getCustomization(g.id).launchArgs }).then(res => {
+    void launchLibraryGame(g, { args: getCustomization(g.id).launchArgs, processChecked: true }).then(res => {
       if (launchedRef.current !== attempt) return;
       if (res.ok) {
         attempt.accepted = true;
@@ -250,8 +268,8 @@ export const ConsoleProvider = ({ children }: { children: ReactNode }) => {
         attempt.handedOff = true; setLaunching(null);
         const game = games.find(g => g.id === attempt.id);
         // Never steal focus from an external sign-in prompt or an already foregrounded game.
-        if (!attempt.blurred && game?.path && /\.exe$/i.test(game.path)) {
-          void window.rubix?.console?.resumeGame?.({ exePath: game.path }).then(res => {
+        if (!attempt.blurred && (current.exePath || game?.path) && /\.exe$/i.test(current.exePath || game!.path!)) {
+          void window.rubix?.console?.resumeGame?.({ exePath: current.exePath || game?.path }).then(res => {
             if (launchedRef.current !== attempt) return;
             if (res.ok && settings.minimizeOnLaunch) void window.rubix?.console?.minimize();
             if (!res.ok) toast("Game is ready — use Alt+Tab", { description: res.error });
@@ -270,8 +288,8 @@ export const ConsoleProvider = ({ children }: { children: ReactNode }) => {
       const s = launchedRef.current;
       if (s) {
         s.blurred = true;
-        setLaunching(null);
-        setSuspended(true);
+        // Native process readiness owns handoff; unrelated windows (including Start) do not.
+        if (!window.rubix?.console?.sessions) { setLaunching(null); setSuspended(true); }
       }
     };
     const onFocus = () => {
@@ -301,12 +319,13 @@ export const ConsoleProvider = ({ children }: { children: ReactNode }) => {
     if (!live?.running) { toast("This session is no longer running. Select Play to start it again."); return; }
     setControlCentreState(false);
     await window.rubix?.console?.overlayMode?.(false);
-    const method = resumeMethod(g, sessions.data?.sessions?.find(s => s.id === g.id)?.supported);
+    const executable = live.exePath || g.path;
+    const method = resumeMethod({ path: executable }, live.supported);
     if (method === "launcher") {
       toast("Use Alt+Tab to return to this launcher-managed game", { description: "Its executable window cannot be verified; Rubix will not launch a duplicate." });
       return;
     }
-    const res = method === "native" ? await window.rubix?.console?.resumeGame?.({ exePath: g.path }) : null;
+    const res = method === "native" ? await window.rubix?.console?.resumeGame?.({ exePath: executable }) : null;
     if (!res?.ok) { toast.error("Could not return to the game", { description: res?.error || "Use Alt+Tab to return to the game." }); return; }
     manager.setSuppressed("launch", true);
     void window.rubix?.console?.minimize();
@@ -377,7 +396,7 @@ export const ConsoleProvider = ({ children }: { children: ReactNode }) => {
       exitToDesktop,
       suspended,
     }),
-    [user?.id, profile, games, customs, playtimes, status, sessions, player, resume, runningId, launching, cancelLaunch, launch, toggleFavorite, section, setSection, views, openView, closeView, goHome, homeTile, controlCentre, setControlCentre, music, themeGame, holdMusic, spotify, exitToDesktop, suspended],
+    [artworkRevision, user?.id, profile, games, customs, playtimes, status, sessions, player, resume, runningId, launching, cancelLaunch, launch, toggleFavorite, section, setSection, views, openView, closeView, goHome, homeTile, controlCentre, setControlCentre, music, themeGame, holdMusic, spotify, exitToDesktop, suspended],
   );
 
   return <ConsoleContext.Provider value={value}>{children}</ConsoleContext.Provider>;

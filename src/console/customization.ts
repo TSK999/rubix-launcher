@@ -49,6 +49,11 @@ const subscribe = (l: () => void) => {
   return () => listeners.delete(l);
 };
 
+export const reloadCustomizations = () => {
+  current = read();
+  listeners.forEach(l => l());
+};
+
 export const getCustomizations = () => current;
 export const getCustomization = (gameId: string): GameCustomization => current[gameId] ?? {};
 

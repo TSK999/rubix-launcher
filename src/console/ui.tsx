@@ -42,7 +42,8 @@ export const Art = memo(function Art({
       style={tile ? { objectFit: "cover", objectPosition: `${Math.max(0, Math.min(100, crop?.x ?? 50))}% ${Math.max(0, Math.min(100, crop?.y ?? 50))}%` } : undefined}
       onLoad={(e) => {
         const img = e.currentTarget;
-        if (tile && sources[index]?.startsWith("https://cdn.akamai.steamstatic.com/") && (img.naturalWidth < 256 || img.naturalHeight < 128)) { setIndex(i => i + 1); return; }
+        if (tile && sources[index]?.startsWith("https://cdn.akamai.steamstatic.com/") && !suitableArtwork("cover", img.naturalWidth, img.naturalHeight)) { setIndex(i => i + 1); return; }
+        if (tile && !suitableArtwork("cover", img.naturalWidth, img.naturalHeight)) img.style.objectFit = "contain"; // Existing manual artwork is never clipped or stretched.
         if (slot && sources[index]?.startsWith("https://cdn.akamai.steamstatic.com/") && !suitableArtwork(slot, img.naturalWidth, img.naturalHeight)) { setIndex(i => i + 1); return; }
       }}
       onError={() => setIndex((i) => i + 1)}

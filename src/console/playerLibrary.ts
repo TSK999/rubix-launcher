@@ -9,3 +9,6 @@ export function validLibraryPage(value: unknown): value is LibraryPage {
     (v.tracks === undefined || (Array.isArray(v.tracks) && v.tracks.length <= 500 && v.tracks.every(validTrack))) &&
     (v.image === undefined || (typeof v.image === 'string' && v.image.length <= 165000 && /^data:image\/(png|jpeg|webp);base64,[a-z0-9+/=]+$/i.test(v.image)));
 }
+
+/** Only server-supplied coverArt IDs identify portraits; never substitute album covers or guess artist IDs. */
+export const catalogueArtworkIds = (page: LibraryPage) => [...new Set((page.items ?? []).flatMap(item => item.coverArt ? [item.coverArt] : []))];

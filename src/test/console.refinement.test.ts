@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, afterEach } from 'vitest';
-import { artworkFor, cacheArtwork, suitableArtwork } from '@/console/artwork';
+import { artworkFor, cacheArtwork, suitableArtwork, warmArtwork } from '@/console/artwork';
 import { launchReadiness, sessionWarnings } from '@/console/sessions';
 import type { Game } from '@/lib/game-types';
 afterEach(() => { delete window.rubix; });
@@ -48,4 +48,21 @@ describe('honest launch and live-session limits', () => {
     expect(sessionWarnings(sessions,3)).toEqual({count:1,memory:100,overLimit:false,lowMemory:false});
     expect(sessions[0].running).toBe(true);
   });
+});
+
+import { catalogueArtworkIds } from '@/console/playerLibrary';
+it('discovers only real artist coverArt references across the complete catalogue page', () => {
+  const items = Array.from({length:40},(_,i)=>({id:`artist-${i}`,name:`Artist ${i}`,coverArt:`portrait-${i}`}));
+  expect(catalogueArtworkIds({items})).toHaveLength(40);
+  expect(catalogueArtworkIds({items:[{id:'artist-without-portrait',name:'Artist'}]})).toEqual([]);
+});
+
+it('discovers a highlighted custom game outside the initial warm-up list without replacing manual art', async () => {
+  const discover=vi.fn(async()=>({ok:true,dataUrl:'data:image/png;base64,AAAA'}));
+  window.rubix={console:{artworkGet:vi.fn(async()=>({ok:false})),artworkDiscover:discover}} as any;
+  const game={id:'highlighted-84',title:'Custom Game',addedAt:1} as Game;
+  await warmArtwork([game],{},new AbortController().signal);
+  expect(discover).toHaveBeenCalledWith({title:'Custom Game'});
+  expect(artworkFor(game,{}).cover[0]).toBe('data:image/png;base64,AAAA');
+  expect(artworkFor(game,{cover:'file:manual'}).cover[0]).toBe('file:manual');
 });

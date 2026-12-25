@@ -13,3 +13,6 @@
 - Console artwork caching uses the restricted official-Steam IPC and a bounded derivative cache, never overwrites library/customization files, and stays deferred; why: offline artwork must not change the desktop storage identity or block first render.
 
 - All library mutations use the guarded library writer with explicit deletion intent and immutable initial recovery snapshot plus bounded structural history; Steam imports use the shared additive merge. Recovery scripts under `scripts/recovery/` read copied LevelDB files and export only allowlisted game data, never profiles or credentials; why: stale state and rotating backups must not silently destroy custom games.
+
+- Windows scan payloads stay outside the encoded script command line, and Steam executable mappings come only from installed manifests plus actual processes; why: populated libraries must not exceed Windows command limits or guess game identities.
+- Library archive imports are additive and reload the shared customization store after commit/rollback, remapping embedded file IDs; why: later edits must not erase imported overrides or overwrite uploaded media.

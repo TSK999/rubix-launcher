@@ -98,7 +98,7 @@ function splitArgs(input) {
   return out;
 }
 
-module.exports = function registerConsoleIpc(getWindow) {
+module.exports = function registerConsoleIpc(getWindow, openOverlay) {
   const win = () => {
     const w = getWindow();
     return w && !w.isDestroyed() ? w : null;
@@ -112,10 +112,8 @@ module.exports = function registerConsoleIpc(getWindow) {
       const ok = globalShortcut.register(overlayAccelerator, () => {
         const w = win();
         if (!w) return;
-        if (w.isMinimized()) w.restore();
-        w.show();
-        w.focus();
-        w.webContents.send("console:overlay-shortcut");
+        if (openOverlay) openOverlay();
+        else { if (w.isMinimized()) w.restore(); w.show(); w.focus(); w.webContents.send("console:overlay-shortcut"); }
       });
       return { ok: !!ok, accelerator: overlayAccelerator, error: ok ? undefined : "Shortcut is already in use" };
     } catch (err) {
@@ -243,8 +241,10 @@ module.exports = function registerConsoleIpc(getWindow) {
         stdio: "ignore",
         cwd: path.dirname(target),
       });
-      child.unref();
-      return { ok: true };
+      return await new Promise(resolve => {
+        child.once('error', error => resolve({ ok: false, error: error.message }));
+        child.once('spawn', () => { child.unref(); resolve({ ok: true }); });
+      });
     } catch (err) {
       return { ok: false, error: String(err && err.message) };
     }

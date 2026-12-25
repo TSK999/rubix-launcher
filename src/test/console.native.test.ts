@@ -11,15 +11,20 @@ function fixture() {
   const window = { webContents: wc };
   const processPath = 'C:\\Games\\Game.exe';
   const script = readFileSync('electron/console-sessions.cjs', 'utf8');
-  const electron = { app: { getPath: () => '/test-user' }, ipcMain: { handle: (name: string, fn: any) => handlers.set(name, fn) }, screen: {} };
-  const sandbox = { module: { exports: {} as any }, process: { platform: 'win32' }, Buffer, __dirname: '/electron', require: (name: string) => {
+  const electron = { app: { getPath: () => '/test-user' }, ipcMain: { handle: (name: string, fn: any) => handlers.set(name, fn) }, screen: { getDisplayMatching: () => ({workArea:{x:0,y:0,width:1280,height:720}}) } };
+  const sandbox = { module: { exports: {} as any }, process: { platform: 'win32' }, Buffer, setInterval: () => ({ unref() {} }), clearInterval() {}, __dirname: '/electron', require: (name: string) => {
+    if (name === './console-steam-paths.cjs') return async () => [{ appId: 123, directory: 'C:\\Games' }];
     if (name === 'electron') return electron;
     if (name === 'node:path') return path;
     if (name === 'node:os') return { freemem: () => 4 * 1024 ** 3, totalmem: () => 16 * 1024 ** 3 };
-    if (name === 'node:fs') return { readFileSync: (f: string) => files.get(f) || '{}', writeFileSync: (f: string, text: string) => files.set(f, text), renameSync: (a: string, b: string) => { files.set(b, files.get(a)!); files.delete(a); } };
+    if (name === 'node:fs') return { readFileSync: (f: string) => f.endsWith('.ps1') ? readFileSync('electron/console-windows.ps1', 'utf8') : files.get(f) || '{}', writeFileSync: (f: string, text: string) => files.set(f, text), renameSync: (a: string, b: string) => { files.set(b, files.get(a)!); files.delete(a); } };
     if (name === 'node:child_process') return { execFile: (_file: string, args: string[], _options: any, cb: any) => {
-      const c = JSON.parse(Buffer.from(args[args.length - 1], 'base64').toString()); calls.push(c);
-      cb(null, JSON.stringify(c.action === 'scan' ? { ok: true, processes: c.paths.includes(processPath) ? [{ path: processPath, pid: 1, memory: 1234, window: true, responsive: true, processStartedAt: 100 }] : [] } : { ok: true }));
+      if (_file === 'reg.exe') { cb(null, ''); return; }
+      const source = Buffer.from(args[args.length - 1], 'base64').toString('utf16le');
+      expect(source).not.toContain('param([string]$Config)');
+      expect(source).toContain('$Config = $env:RUBIX_SCAN_CONFIG');
+      const c = JSON.parse(Buffer.from(_options.env.RUBIX_SCAN_CONFIG, 'base64').toString()); calls.push(c);
+      cb(null, JSON.stringify(c.action === 'scan' ? { ok: true, processes: (c.paths.includes(processPath) || c.paths.includes('C:\\Games')) ? [{ path: processPath, pid: 1, memory: 1234, window: true, responsive: true, processStartedAt: 100 }] : [] } : { ok: true }));
     } };
     throw Error(name);
   } };
@@ -45,6 +50,17 @@ describe('safe native session IPC', () => {
     const closed = await f.invoke('console:sessions', [{ id: 'game', exePath: 'C:\\Games\\Other.exe' }]);
     expect(closed.sessions[0].running).toBe(false);
     expect(closed.sessions[0].lastSeenAt).toBe(result.sessions[0].lastSeenAt);
+  });
+  it('maps Steam URI sessions to an actual process executable for native resume', async () => {
+    const f = fixture();
+    const result = await f.invoke('console:sessions', [{ id: 'steam', exePath: 'steam://rungameid/123', steamAppId: 123 }]);
+    expect(result.sessions[0]).toMatchObject({ running: true, supported: true, exePath: f.processPath });
+    expect((await f.invoke('console:resume-game', { exePath: result.sessions[0].exePath })).ok).toBe(true);
+  });
+  it('keeps an 85-game scan payload out of the Windows command line', async () => {
+    const f = fixture(); const games = Array.from({length:85},(_,i)=>({id:`g${i}`,exePath:`C:\\Games\\A long game directory number ${i}\\Game.exe`}));
+    const result=await f.invoke('console:sessions',games); expect(result.ok).toBe(true);
+    expect(f.calls[0].paths).toHaveLength(85);
   });
   it('rejects process actions outside the checked library', async () => {
     const f = fixture();
@@ -72,26 +88,31 @@ function nativeFixture() {
   const handlers = new Map<string, (...args: any[]) => any>();
   const requests: any[] = [];
   const sent: string[] = [];
+  const geometry: string[] = [];
   let listener: (e: any) => void = () => {};
   const wc = { send: (name: string) => sent.push(name) };
-  const window = { webContents: wc, isDestroyed: () => false, isMinimized: () => false, show() {}, focus() {}, getNativeWindowHandle: () => { const b = Buffer.alloc(8); b.writeBigUInt64LE(4242n); return b; } };
+  const window = { webContents: wc, isDestroyed: () => false, isMinimized: () => false, show() { geometry.push("show"); }, focus() { geometry.push("focus"); }, getBounds: () => ({x:0,y:0,width:1280,height:720}), isFullScreen: () => true, isMaximized: () => false, setFullScreen: (v: boolean) => geometry.push(`fullscreen:${v}`), setBounds: () => geometry.push("bounds"), setAlwaysOnTop: (v: boolean) => geometry.push(`top:${v}`), getNativeWindowHandle: () => { const b = Buffer.alloc(8); b.writeBigUInt64LE(4242n); return b; } };
   const native = { available: true, on: (fn: any) => { listener = fn; }, request: async (cmd: string, args: any) => { requests.push({ cmd, ...args }); return cmd === 'focus' ? { ok: true } : cmd === 'battery' ? { ok: true, dualsense: [{ percent: 70, charging: false, bluetooth: true }] } : { ok: true, running: true }; } };
-  const electron = { app: { getPath: () => '/test-user' }, ipcMain: { handle: (name: string, fn: any) => handlers.set(name, fn) }, screen: {} };
-  const sandbox = { module: { exports: {} as any }, process: { platform: 'win32' }, Buffer, __dirname: '/electron', require: (name: string) => {
+  const electron = { app: { getPath: () => '/test-user' }, ipcMain: { handle: (name: string, fn: any) => handlers.set(name, fn) }, screen: { getDisplayMatching: () => ({workArea:{x:0,y:0,width:1280,height:720}}) } };
+  const sandbox = { module: { exports: {} as any }, process: { platform: 'win32' }, Buffer, setInterval: () => ({ unref() {} }), clearInterval() {}, __dirname: '/electron', require: (name: string) => {
+    if (name === './console-steam-paths.cjs') return async () => [{ appId: 123, directory: 'C:\\Games' }];
     if (name === 'electron') return electron;
     if (name === 'node:path') return path;
     if (name === 'node:os') return { freemem: () => 4 * 1024 ** 3, totalmem: () => 16 * 1024 ** 3 };
-    if (name === 'node:fs') return { readFileSync: () => '{}', writeFileSync() {}, renameSync() {} };
+    if (name === 'node:fs') return { readFileSync: (f: string) => f.endsWith('.ps1') ? readFileSync('electron/console-windows.ps1', 'utf8') : '{}', writeFileSync() {}, renameSync() {} };
     if (name === 'node:child_process') return { execFile: (_f: string, args: string[], _o: any, cb: any) => {
-      const c = JSON.parse(Buffer.from(args[args.length - 1], 'base64').toString());
-      cb(null, JSON.stringify(c.action === 'scan' ? { ok: true, processes: [] } : c.action === 'battery' ? { ok: true, controllers: [] } : { ok: true }));
+      const source = Buffer.from(args[args.length - 1], 'base64').toString('utf16le');
+      expect(source).not.toContain('param([string]$Config)');
+      expect(source).toContain('$Config = $env:RUBIX_SCAN_CONFIG');
+      const c = JSON.parse(Buffer.from(_o.env.RUBIX_SCAN_CONFIG, 'base64').toString());
+      cb(null, JSON.stringify(c.action === 'scan' ? { ok: true, processes: c.paths.includes('C:\\Games\\Game.exe') ? [{path:'C:\\Games\\Game.exe',pid:1,window:true,responsive:true}] : [] } : c.action === 'battery' ? { ok: true, controllers: [] } : { ok: true }));
     } };
     throw Error(name);
   } };
   vm.runInNewContext(readFileSync('electron/console-sessions.cjs', 'utf8'), sandbox);
   sandbox.module.exports(() => window, native);
   const invoke = (name: string, payload: any, sender: any = wc) => handlers.get(name)!({ sender }, payload);
-  return { invoke, requests, sent, emit: (e: any) => listener(e) };
+  return { invoke, requests, sent, geometry, emit: (e: any) => listener(e) };
 }
 
 describe('native game services IPC', () => {
@@ -127,8 +148,17 @@ describe('native game services IPC', () => {
     expect(f.sent).toEqual([]);
     f.emit({ event: 'home', source: 'dualsense' });
     expect(f.sent).toEqual(['console:overlay-shortcut']);
-    expect(f.requests).toEqual([{ cmd: 'activate', hwnd: '4242' }]);
+    expect(f.requests).toEqual([]);
     expect((await f.invoke('console:home-watch', 'yes')).ok).toBe(false);
+  });
+  it('shrinks the gameplay overlay before showing Launcher and never navigates Home on PS', async () => {
+    const f = nativeFixture(); await f.invoke('console:sessions', [{id:'g',exePath:exe}]);
+    f.emit({event:'home'});
+    expect(f.geometry).toEqual(['fullscreen:false','bounds','top:true','show','focus']);
+    f.emit({event:'home'}); expect(f.geometry.filter(x=>x==='show')).toHaveLength(1);
+    expect(f.sent).toEqual(['console:overlay-shortcut','console:overlay-shortcut']);
+    await f.invoke('console:overlay-mode',false);
+    expect(f.geometry.slice(-3)).toEqual(['top:false','bounds','fullscreen:true']);
   });
   it('adds DualSense battery readings to the controller list', async () => {
     const f = nativeFixture();

@@ -1,4 +1,5 @@
 import { supabase } from "@/integrations/supabase/client";
+import { readLibrary } from "@/lib/library-storage";
 import type { Game } from "@/lib/game-types";
 
 export type LaunchResult = {
@@ -33,10 +34,20 @@ const done = (ok: boolean, title: string, via: string, error?: string): LaunchRe
  * The one place a library game is started, shared by Desktop Mode and Console Mode.
  * `args` only applies to games launched from a local .exe in the desktop app.
  */
-export const launchLibraryGame = async (g: Game, opts?: { args?: string }): Promise<LaunchResult> => {
+const launchCheckedGame = async (g: Game, opts?: { args?: string; processChecked?: boolean }): Promise<LaunchResult> => {
+  const native = window.rubix?.console;
+  if (native?.sessions && !opts?.processChecked) {
+    const scan = await native.sessions(readLibrary().map(game => ({ id: game.id, exePath: game.path, steamAppId: game.steamAppId })));
+    if (!scan.ok) return { ok: false, kind: "error", message: "Could not check running games", description: "No duplicate was started. Check existing games with Alt+Tab." };
+    const live = scan.sessions.find(s => s.id === g.id && s.running);
+    if (live) {
+      const resumed = await native.resumeGame?.({ exePath: live.exePath || g.path });
+      return { ok: !!resumed?.ok, kind: "info", message: resumed?.ok ? `Resumed ${g.title}` : `${g.title} is already running`, description: resumed?.error || "No second instance was started." };
+    }
+  }
   prepareClipTarget(g);
   // Passport: record launch + evaluate stamp eligibility (non-blocking)
-  try {
+  void (async () => { try {
     const { data: { user } } = await supabase.auth.getUser();
     if (user) {
       const { recordGameLaunch } = await import("@/lib/passport");
@@ -44,7 +55,7 @@ export const launchLibraryGame = async (g: Game, opts?: { args?: string }): Prom
     }
   } catch {
     /* non-fatal */
-  }
+  } })();
 
   const rubix = window.rubix;
   const desktop = !!rubix?.isElectron;
@@ -105,4 +116,13 @@ export const launchLibraryGame = async (g: Game, opts?: { args?: string }): Prom
     message: "Local files can only be launched in the desktop app",
     description: "Build the RUBIX desktop app to launch .exe files.",
   };
+};
+
+const launchingIds = new Set<string>();
+/** Serialize starts for the same permanent game ID across both interfaces. */
+export const launchLibraryGame = async (g: Game, opts?: { args?: string; processChecked?: boolean }): Promise<LaunchResult> => {
+  if (launchingIds.has(g.id)) return { ok: false, kind: "info", message: "This game launch is already being checked", description: "No duplicate was started." };
+  launchingIds.add(g.id);
+  try { return await launchCheckedGame(g, opts); }
+  finally { launchingIds.delete(g.id); }
 };
