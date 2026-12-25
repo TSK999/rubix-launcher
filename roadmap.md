@@ -9,3 +9,11 @@
 - [ ] Recover real user data / identify failed installer: requires user's Windows profile and installer answer; never request account session files.
 - [ ] Real populated 1.9.0 → 1.9.1 Windows upgrade, Electron cold/warm timings and physical controller/Player/audio/focus/native checks: Windows machine unavailable here.
 - [ ] Apply/publish Player changes to TSK999/Rubix-player-IOS: source delivered, remote write access not available.
+
+# Stabilisation (no version bump, no features)
+- [x] Player startup: installers were compiled in development mode (loads http://127.0.0.1:1420). Rebuilt with `tauri/custom-protocol`; interface now embedded. Not run on Windows here.
+- [x] Launcher login gate reviewed: unchanged since 1.9.0, restores stored session, otherwise /login; stale signed-out result fixed; 3 gate tests added (90 tests pass).
+- [x] New installers: RUBIX-Launcher-Setup-1.9.1-startup-fix.exe, Rubix-Player-Setup-0.5.1-startup-fix.exe.
+- [ ] Windows run of both installers, Player↔Launcher commands, controllers, audio: needs the user's machine.
+- [ ] Lost library recovery: needs a copy of the affected Windows profile folder.
+- [ ] Player source still not pushed to TSK999/Rubix-player-IOS (no write access).

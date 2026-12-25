@@ -41,6 +41,8 @@ const subscribe = (fn: () => void) => {
   listeners.add(fn);
   if (!unsubscribe) {
     let active = true;
+    // A signed-out result from an earlier subscription is stale: re-check before the login gate decides.
+    if (!snapshot.session) snapshot = { ...snapshot, loading: true };
     const stamp = generation;
     const { data: sub } = supabase.auth.onAuthStateChange((_event, session) => {
       // Keep requests outside the auth callback to avoid holding its lock.

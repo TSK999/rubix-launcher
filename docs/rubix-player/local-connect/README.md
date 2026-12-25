@@ -74,3 +74,9 @@ The sandbox sign-in used for browser checks does not carry `session_id`, so the 
 
 ### Final correction artifacts
 Launcher 1.9.1 and Player 0.5.1 correction EXE installers built successfully with NSIS on Linux. Player's final Windows binary includes the idle-reader fix. Launcher: 87 passing tests; Player: 174 app tests. Report and source archive accompany the candidates. Neither Windows installer has been run; release gate remains open.
+
+## Production build (required)
+
+Build with `npm run build` then `npx tauri build`, which enables the `custom-protocol` feature. If the Tauri CLI cannot be used,
+run `cargo build --release --bin rubix-player --features tauri/custom-protocol` after `npm run build`. A plain `cargo build`
+produces a development binary that loads `http://127.0.0.1:1420` and fails with ERR_CONNECTION_REFUSED when installed.
