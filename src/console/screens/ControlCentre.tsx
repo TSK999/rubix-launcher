@@ -122,7 +122,7 @@ export const ControlCentre = () => {
         const session = c.sessions.data!.sessions.find(s => s.id === g.id)!;
         const title = titleOf(g, c.customs[g.id] ?? {});
         return <div key={g.id} data-nav-row="" className="flex items-center gap-4 rounded-xl bg-foreground/5 p-3">
-          <div className="h-16 w-16 shrink-0 overflow-hidden rounded-lg"><Art tile sources={artworkFor(g, c.customs[g.id] ?? {}).cover} alt="" className="h-full w-full object-contain" /></div>
+          <div className="h-16 w-16 shrink-0 overflow-hidden rounded-lg"><Art tile crop={{ x: c.customs[g.id]?.coverCropX, y: c.customs[g.id]?.coverCropY }} sources={artworkFor(g, c.customs[g.id] ?? {}).cover} alt="" className="h-full w-full object-cover" /></div>
           <div className="min-w-0 flex-1"><p className="truncate text-lg">{title}</p><p className="text-sm text-foreground/55">{session.window ? session.responsive ? "Running · ready to resume" : "Window not responding" : "Running · window not confirmed"}{session.memory !== undefined ? ` · ${formatBytes(session.memory)}` : ""}</p></div>
           <NavButton aria-label={`Resume ${title}`} className="rounded-full bg-foreground/10 px-5 py-3" onClick={() => void c.resume(g)}>Resume</NavButton>
           <NavButton aria-label={closeId === g.id ? `Confirm close ${title}` : `Close ${title}`} disabled={!session.supported || !session.window} className="rounded-full bg-foreground/10 px-5 py-3 text-destructive" onClick={() => {
@@ -132,7 +132,7 @@ export const ControlCentre = () => {
           {closeId === g.id && <NavButton className="rounded-full px-3 py-3" onClick={() => setCloseId(null)}>Cancel</NavButton>}
         </div>;
       })}</div>}
-      {!!recent.filter(g => !running.some(r => r.id === g.id)).length && <div className="flex gap-4 overflow-x-auto p-2" data-nav-row="">{recent.filter(g => !running.some(r => r.id === g.id)).map(g => <NavButton key={g.id} aria-label={titleOf(g, c.customs[g.id] ?? {})} onClick={() => { close(); c.launch(g); }} className="w-28 shrink-0 text-left"><span className="block h-28 overflow-hidden rounded-lg bg-foreground/10"><Art tile sources={artworkFor(g, c.customs[g.id] ?? {}).cover} alt="" className="h-full w-full object-contain" /></span><span className="mt-2 block truncate text-sm">{titleOf(g, c.customs[g.id] ?? {})}</span><span className="text-xs text-foreground/50">{timeAgo(g.lastPlayedAt)}</span></NavButton>)}</div>}
+      {!!recent.filter(g => !running.some(r => r.id === g.id)).length && <div className="flex gap-4 overflow-x-auto p-2" data-nav-row="">{recent.filter(g => !running.some(r => r.id === g.id)).map(g => <NavButton key={g.id} aria-label={titleOf(g, c.customs[g.id] ?? {})} onClick={() => { close(); c.launch(g); }} className="w-28 shrink-0 text-left"><span className="block h-28 overflow-hidden rounded-lg bg-foreground/10"><Art tile crop={{ x: c.customs[g.id]?.coverCropX, y: c.customs[g.id]?.coverCropY }} sources={artworkFor(g, c.customs[g.id] ?? {}).cover} alt="" className="h-full w-full object-cover" /></span><span className="mt-2 block truncate text-sm">{titleOf(g, c.customs[g.id] ?? {})}</span><span className="text-xs text-foreground/50">{timeAgo(g.lastPlayedAt)}</span></NavButton>)}</div>}
       {!running.length && !recent.length && <Unavailable>No live sessions. Recent games appear here after you play.</Unavailable>}
       {c.sessions.data?.ok === false && <Unavailable>Native session detection is unavailable. Use Alt+Tab to switch games.</Unavailable>}
     </>,

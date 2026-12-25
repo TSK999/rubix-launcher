@@ -184,6 +184,8 @@ export const Customize = ({ id }: { id: string }) => {
           onClick={() => setPrompt({ title: "Display name", initial: custom.displayName ?? game.title, apply: (v) => set({ displayName: v === game.title ? undefined : v }) })}
         />
         {imageRows("Cover artwork", "cover")}
+        <StepperRow label="Cover crop horizontal" display={`${custom.coverCropX ?? 50}%`} onStep={d => set({ coverCropX: Math.max(0, Math.min(100, (custom.coverCropX ?? 50) + d * 10)) })} />
+        <StepperRow label="Cover crop vertical" display={`${custom.coverCropY ?? 50}%`} onStep={d => set({ coverCropY: Math.max(0, Math.min(100, (custom.coverCropY ?? 50) + d * 10)) })} />
         {imageRows("Fullscreen background", "background")}
         {imageRows("Transparent logo", "logo")}
         <ActionRow label="Refresh official artwork" hint="Refreshes only the local Steam cache. Your overrides and original files stay unchanged." disabled={refreshingArt || !game.steamAppId || !window.rubix?.console?.artworkGet} value={refreshingArt ? "Refreshing…" : undefined} onClick={() => {
@@ -194,7 +196,7 @@ export const Customize = ({ id }: { id: string }) => {
             if (!results.some(Boolean)) toast("No official artwork could be retrieved. Existing artwork is unchanged.");
           }).finally(() => setRefreshingArt(false));
         }} />
-        {game.steamAppId && <div className="py-3"><p className="mb-3 text-sm text-foreground/55">Official alternatives — selecting one replaces only the cover reference, never deletes your uploaded file.</p><div data-nav-row="" className="flex gap-4 p-2">{artworkFor(game, {}).cover.filter(url => url.includes("steamstatic.com")).map((url, i) => <NavButton key={url} aria-label={`Use Steam artwork ${i + 1}`} className="w-28 rounded-lg bg-foreground/10 p-2" onClick={() => set({ cover: url })}><span className="block h-28"><Art key={artVersion} tile sources={[url]} alt="" className="h-full w-full object-contain" /></span></NavButton>)}</div></div>}
+        {game.steamAppId && <div className="py-3"><p className="mb-3 text-sm text-foreground/55">Official alternatives — selecting one replaces only the cover reference, never deletes your uploaded file.</p><div data-nav-row="" className="flex gap-4 p-2">{artworkFor(game, {}).cover.filter(url => url.includes("steamstatic.com")).map((url, i) => <NavButton key={url} aria-label={`Use Steam artwork ${i + 1}`} className="w-28 overflow-hidden rounded-lg bg-foreground/10" onClick={() => set({ cover: url })}><span className="block h-28"><Art key={artVersion} tile sources={[url]} alt="" className="h-full w-full object-cover" /></span></NavButton>)}</div></div>}
         <ActionRow label="Fill in missing artwork and details" hint="Looks the game up in the launcher's game database" disabled={busy} onClick={() => void autoFill()} />
 
         <div className="pt-4">
@@ -302,7 +304,7 @@ export const Customize = ({ id }: { id: string }) => {
         </div>
         <div className="mt-4 flex items-center gap-4">
           <span className="h-28 w-28 shrink-0 overflow-hidden rounded-xl bg-foreground/10">
-            <Art tile sources={art.cover} alt="" eager className="h-full w-full object-cover" />
+            <Art tile crop={{ x: custom.coverCropX, y: custom.coverCropY }} sources={art.cover} alt="" eager className="h-full w-full object-cover" />
           </span>
           <NavButton
             disabled={!previewSrc}

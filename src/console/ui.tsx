@@ -14,6 +14,7 @@ export const Art = memo(function Art({
   eager,
   tile,
   slot,
+  crop,
 }: {
   sources: string[];
   alt: string;
@@ -22,6 +23,7 @@ export const Art = memo(function Art({
   eager?: boolean;
   tile?: boolean;
   slot?: ArtSlot;
+  crop?: { x?: number; y?: number };
 }) {
   const [index, setIndex] = useState(0);
   const key = sources.join("|");
@@ -37,12 +39,11 @@ export const Art = memo(function Art({
       decoding="async"
       draggable={false}
       className={className}
+      style={tile ? { objectFit: "cover", objectPosition: `${Math.max(0, Math.min(100, crop?.x ?? 50))}% ${Math.max(0, Math.min(100, crop?.y ?? 50))}%` } : undefined}
       onLoad={(e) => {
         const img = e.currentTarget;
         if (tile && sources[index]?.startsWith("https://cdn.akamai.steamstatic.com/") && (img.naturalWidth < 256 || img.naturalHeight < 128)) { setIndex(i => i + 1); return; }
         if (slot && sources[index]?.startsWith("https://cdn.akamai.steamstatic.com/") && !suitableArtwork(slot, img.naturalWidth, img.naturalHeight)) { setIndex(i => i + 1); return; }
-        // Square slots must not cut titles/logos out of portrait or landscape capsules.
-        if (tile) img.style.objectFit = img.naturalWidth / img.naturalHeight >= .9 && img.naturalWidth / img.naturalHeight <= 1.1 ? "cover" : "contain";
       }}
       onError={() => setIndex((i) => i + 1)}
     />

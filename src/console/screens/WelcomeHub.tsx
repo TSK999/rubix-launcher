@@ -74,7 +74,7 @@ export const WelcomeHub = () => {
           onClick={() => c.openView({ type: "details", id: g.id })}
           className="h-24 w-24 shrink-0 overflow-hidden rounded-lg bg-foreground/10"
         >
-          <Art tile sources={artworkFor(g, c.customs[g.id] ?? {}).cover} alt="" className="h-full w-full object-cover">
+          <Art tile crop={{ x: c.customs[g.id]?.coverCropX, y: c.customs[g.id]?.coverCropY }} sources={artworkFor(g, c.customs[g.id] ?? {}).cover} alt="" className="h-full w-full object-cover">
             <span className="grid h-full place-items-center p-1 text-center text-xs">{titleOf(g, c.customs[g.id] ?? {})}</span>
           </Art>
         </NavButton>

@@ -14,6 +14,9 @@ export type Soundtrack = {
 
 export type GameCustomization = {
   cover?: string;
+  /** Square-tile focal position in percent; absent preserves centered cropping. */
+  coverCropX?: number;
+  coverCropY?: number;
   background?: string;
   logo?: string;
   displayName?: string;

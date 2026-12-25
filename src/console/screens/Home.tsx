@@ -147,7 +147,8 @@ export const Home = () => {
                 sources={artworkFor(g, c.customs[g.id] ?? {}).cover}
                 alt=""
                 tile
-                className="h-full w-full object-contain"
+                crop={{ x: c.customs[g.id]?.coverCropX, y: c.customs[g.id]?.coverCropY }}
+                className="h-full w-full object-cover"
               >
                 <span className="grid h-full w-full place-items-center p-2 text-center text-xs text-foreground/70">
                   {titleOf(g, c.customs[g.id] ?? {})}

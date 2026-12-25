@@ -32,3 +32,9 @@
 
 - [ ] Broader artwork discovery: verified square assets/transparent logos beyond accessible Steam candidates need an authorised provider connection or supplied official artwork; no keys or assets invented.
 - [ ] Game-specific launch readiness for launcher-managed titles/splash distinction needs real executable mappings and Windows evidence; generic visible/responding window checks are not game-specific proof.
+
+# 1.9.2 RC2 regression hotfix
+- [ ] Missing manual games: inspect affected records/backups; awaiting user library JSON. Baseline comparison confirms library loading/filtering/storage/identity unchanged; Steam validation is artwork-only. No reset or speculative recovery.
+- [x] Correct shared square artwork and manual crop positioning; approved Media unchanged.
+- [x] 110 tests pass (original 105 plus five targeted tests); six browser checks verify mixed-library visibility, square images, crop controls, reload, Desktop, Search and resume presentation. Windows upgrade remains unverified.
+- [x] RC2 installer packaged and integrity checked; checksum and limitations in RC2 report.
