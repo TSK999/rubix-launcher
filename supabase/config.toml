@@ -27,3 +27,6 @@ verify_jwt = false
 
 [functions.ksp-mods]
 verify_jwt = false
+
+[functions.steamgriddb-artwork]
+verify_jwt = false

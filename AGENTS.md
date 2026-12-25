@@ -11,6 +11,7 @@
 - Database functions never raise SQLSTATE 40001/40P01 for business conflicts; use a `PTxxx` code instead; why: the Data API retries those codes indefinitely and one client can exhaust the pool for every app.
 
 - Console artwork caching uses the restricted official-Steam IPC and a bounded derivative cache, never overwrites library/customization files, and stays deferred; why: offline artwork must not change the desktop storage identity or block first render.
+- Third-party artwork providers are reached only through a signed-in backend function that returns allowlisted image addresses, remembered in a bounded store apart from the library; why: provider keys stay server-side and lookups can never alter games or manual artwork.
 
 - All library mutations use the guarded library writer with explicit deletion intent and immutable initial recovery snapshot plus bounded structural history; Steam imports use the shared additive merge. Recovery scripts under `scripts/recovery/` read copied LevelDB files and export only allowlisted game data, never profiles or credentials; why: stale state and rotating backups must not silently destroy custom games.
 

@@ -54,7 +54,7 @@
 - [x] Implement small-overlay-before-focus and explicit Home, mapped Resume, duplicate-event guard; native test coverage and documented exclusive-fullscreen/input limitations, physical controller unverified.
 - [x] Implement tile-origin launch presentation, no spinner/glowing button, native readiness, failure/escape, non-blocking stamp requests and notification suppression; browser checks pass.
 - [x] Implement genuine local Steam square discovery, exact custom-title match, separate bounded cache and manual override preservation; automatic portrait cropping removed. Real Windows cache match not verified.
-- [ ] Broader square discovery awaits an authorized provider key/manual assets; local-only matching is incomplete.
+- [x] Broader square discovery: SteamGridDB connected through a signed-in backend lookup (Steam ID, or one exact verified title); uploaded/manual covers win; bounded address store. 142 tests and a live signed-in browser check pass. Offline display relies on the app's normal image cache; Windows display unverified.
 - [ ] Artist portraits: Launcher discovers supplied opaque references across the catalogue without layout/protocol changes. Existing Player strips artist coverArt; minimal companion change is documented, Player is not modified here.
 - [x] 136 app tests, six Python recovery tests, six running-app checks pass; production build passes. Cohesive final-pass installer and native acceptance checklist prepared; final installer integrity and extracted archive/source synchronization checked; installer/report delivered.
 - [x] Same 84-game browser production benchmark: RC2 median 262.23 ms, candidate 231.32 ms (five samples each). No slowdown reproduced; Windows/1.9.0 acceptance remains open.
