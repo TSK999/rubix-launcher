@@ -6,6 +6,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [1.9.1] - 2026-12-24
 
+### Engineering correction — release gate not met
+- Read the existing library before the first render; do not persist the empty initial state. Preserve malformed values and back up library, Console settings, customisations and automatic soundtracks before writes.
+- Pin desktop identity to RUBIX Launcher, preserve file-origin/HashRouter storage, prevent duplicate instances, and recover one unambiguous legacy whole profile with backup-first, atomic copy. Never merge LevelDB rows or replace an existing populated profile.
+- Share account initialization, defer soundtrack discovery, restore Now Playing icon controls, timeline, album covers and expandable queue; contain Welcome Hub overflow. Games presentation unchanged.
+- Correct Player presence/ACK ordering and idle TCP reader lifecycle in the prepared Player package. Preserve registration/revocation checks and precise application acknowledgements.
+- Disable unsafe, unverified process suspension. Windows controller, mixer, graphics counters, focus restoration, audible normalization and actual installer upgrade remain unverified.
+
 ### Added
 - Console Mode discovers authenticated online Rubix Player devices using the existing private Connect protocol, with acknowledged playback, queue, volume, shuffle and repeat controls.
 - Player music takes priority over game themes and ambience; stale or disconnected Player state is not treated as active playback indefinitely.

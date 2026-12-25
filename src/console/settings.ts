@@ -1,3 +1,4 @@
+import { writeLocalJson } from "@/lib/library-storage";
 import { useSyncExternalStore } from "react";
 
 export type WidgetId =
@@ -130,7 +131,7 @@ export const getSettings = () => current;
 export const updateSettings = (patch: Partial<ConsoleSettings>) => {
   current = { ...current, ...patch };
   try {
-    localStorage.setItem(KEY, JSON.stringify(current));
+    writeLocalJson(KEY, current);
   } catch {
     /* storage full or blocked — settings stay for this session */
   }

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useSyncExternalStore } from "react";
 import type { Session, User } from "@supabase/supabase-js";
 import { supabase } from "@/integrations/supabase/client";
 
@@ -11,52 +11,52 @@ export type RubixProfile = {
   steam_id: string | null;
 };
 
+// One auth subscription and one profile request shared by all consumers.
+// Network errors never clear local libraries or other preferences.
+type AuthSnapshot = { session: Session | null; user: User | null; profile: RubixProfile | null; loading: boolean };
+let snapshot: AuthSnapshot = { session: null, user: null, profile: null, loading: true };
+const listeners = new Set<() => void>();
+let unsubscribe: (() => void) | undefined;
+let generation = 0;
+const publish = (patch: Partial<AuthSnapshot>) => { snapshot = { ...snapshot, ...patch }; listeners.forEach(fn => fn()); };
+const profileRequests = new Map<string, Promise<void>>();
+const fetchProfile = (userId: string, stamp = generation): Promise<void> => {
+  const existing = profileRequests.get(userId);
+  if (existing) return existing;
+  const request = (async () => {
+  const { data, error } = await supabase.from("profiles")
+    .select("id, user_id, username, display_name, avatar_url, steam_id").eq("user_id", userId).maybeSingle();
+  if (!error && data && snapshot.user?.id === userId && stamp <= generation) publish({ profile: data as RubixProfile });
+  })().finally(() => { profileRequests.delete(userId); });
+  profileRequests.set(userId, request);
+  return request;
+};
+const accept = (session: Session | null) => {
+  const changed = snapshot.user?.id !== session?.user.id;
+  const stamp = ++generation;
+  publish({ session, user: session?.user ?? null, loading: false, ...(changed || !session ? { profile: null } : {}) });
+  if (session?.user && (changed || !snapshot.profile)) void fetchProfile(session.user.id, stamp).catch(() => {});
+};
+const subscribe = (fn: () => void) => {
+  listeners.add(fn);
+  if (!unsubscribe) {
+    let active = true;
+    const stamp = generation;
+    const { data: sub } = supabase.auth.onAuthStateChange((_event, session) => {
+      // Keep requests outside the auth callback to avoid holding its lock.
+      queueMicrotask(() => { if (active) accept(session); });
+    });
+    unsubscribe = () => { active = false; sub.subscription.unsubscribe(); };
+    void supabase.auth.getSession().then(({ data }) => {
+      if (active && generation === stamp) accept(data.session);
+    }).catch(() => { if (active) publish({ loading: false }); });
+  }
+  return () => {
+    listeners.delete(fn);
+    if (!listeners.size) { unsubscribe?.(); unsubscribe = undefined; }
+  };
+};
 export const useRubixAuth = () => {
-  const [session, setSession] = useState<Session | null>(null);
-  const [user, setUser] = useState<User | null>(null);
-  const [profile, setProfile] = useState<RubixProfile | null>(null);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    // Subscribe FIRST to avoid missing events
-    const { data: sub } = supabase.auth.onAuthStateChange((_event, newSession) => {
-      setSession(newSession);
-      setUser(newSession?.user ?? null);
-      if (!newSession?.user) {
-        setProfile(null);
-        return;
-      }
-      // Defer profile fetch to avoid deadlocks inside the callback
-      setTimeout(() => {
-        void fetchProfile(newSession.user.id);
-      }, 0);
-    });
-
-    // Then load existing session
-    supabase.auth.getSession().then(({ data }) => {
-      setSession(data.session);
-      setUser(data.session?.user ?? null);
-      if (data.session?.user) {
-        void fetchProfile(data.session.user.id);
-      }
-      setLoading(false);
-    });
-
-    return () => sub.subscription.unsubscribe();
-  }, []);
-
-  const fetchProfile = async (userId: string) => {
-    const { data, error } = await supabase
-      .from("profiles")
-      .select("id, user_id, username, display_name, avatar_url, steam_id")
-      .eq("user_id", userId)
-      .maybeSingle();
-    if (!error && data) setProfile(data as RubixProfile);
-  };
-
-  const refreshProfile = async () => {
-    if (user) await fetchProfile(user.id);
-  };
-
-  return { session, user, profile, loading, refreshProfile };
+  const state = useSyncExternalStore(subscribe, () => snapshot, () => snapshot);
+  return { ...state, refreshProfile: async () => { if (state.user) await fetchProfile(state.user.id); } };
 };

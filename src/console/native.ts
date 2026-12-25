@@ -54,7 +54,7 @@ export function pauseState(status?: GameNativeStatus) {
 
 /** Controller input can only be kept from a game by pausing it; otherwise say so plainly. */
 export const inputIsolation = (status?: GameNativeStatus) =>
-  status?.paused ? "Game is paused and receives no controller input" : "Game may still receive controller input";
+  status?.paused ? "Game execution is paused; controller input isolation is not verified" : "Game may still receive controller input";
 
 export const stepVolume = (current: number, direction: 1 | -1) => Math.min(1, Math.max(0, Math.round((current + direction * 0.1) * 10) / 10));
 

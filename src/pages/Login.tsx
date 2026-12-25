@@ -1,3 +1,4 @@
+import { readLibrary, writeLibrary } from "@/lib/library-storage";
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Loader2, LogIn, Sparkles, UserPlus } from "lucide-react";
@@ -120,7 +121,10 @@ const Login = () => {
         steamAppId: 413150,
       },
     ];
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(demoGames));
+    try {
+      if (readLibrary().length) { toast("Your existing library is preserved. Demo games were not loaded."); return; }
+      writeLibrary(demoGames);
+    } catch { toast.error("Your saved library could not be read; it has not been replaced."); return; }
     setStoredSteamId("demo");
     // Sign in as anonymous demo isn't supported (we disabled it). Instead redirect to login note.
     toast("Demo games loaded — sign in to access the launcher");

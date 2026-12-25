@@ -158,7 +158,8 @@ export const ConsoleProvider = ({ children }: { children: ReactNode }) => {
   // Look up themes in the background for every game without one, including games added later.
   useEffect(() => {
     if (!settings.autoSoundtracks) return;
-    syncSoundtracks(games, (id) => !!customs[id]?.soundtrack?.src || customs[id]?.autoSoundtrack === false);
+    const timer = window.setTimeout(() => syncSoundtracks(games, (id) => !!customs[id]?.soundtrack?.src || customs[id]?.autoSoundtrack === false), 2000);
+    return () => window.clearTimeout(timer);
   }, [games, customs, settings.autoSoundtracks]);
 
   const refreshedRef = useRef(new Set<string>());

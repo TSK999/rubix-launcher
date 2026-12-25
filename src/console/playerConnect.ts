@@ -31,6 +31,7 @@ function deviceIdentity(userId: string) {
 
 export function usePlayerConnect(userId?: string) {
   const [library, setLibrary] = useState<{ deviceId: string; scope: string; data: LibraryPage } | null>(null);
+  const [artworks, setArtworks] = useState<Record<string, string>>({});
   const [artwork, setArtwork] = useState<{ deviceId: string; image: string } | null>(null);
   const [devices, setDevices] = useState<DevicePresence[]>([]);
   const [states, setStates] = useState<Record<string, ConnectState>>({});
@@ -41,7 +42,7 @@ export function usePlayerConnect(userId?: string) {
   const [playing, setPlaying] = useState(false);
   const sendRef = useRef<(target: string, type: CommandType, payload?: Record<string, unknown>) => Promise<void>>();
   useEffect(() => {
-    setLibrary(null); setArtwork(null);
+    setLibrary(null); setArtwork(null); setArtworks({});
     setDevices([]); setStates({}); setTarget(null); setPlaying(false); setError(null);
     if (!userId) { setStatus("signed-out"); return; }
     let stopped = false;
@@ -55,25 +56,29 @@ export function usePlayerConnect(userId?: string) {
     let latestLibrary = "";
     const latestArtwork = new Map<string, string>();
     const covers = new Map<string, string>();
-    const libraryRequests = new Map<string, { peer: string; scope: string }>();
+    const libraryRequests = new Map<string, { peer: string; scope: string; id?: string }>();
     const receiveLibrary = (value: unknown) => {
       if (!value || typeof value !== "object") return;
       const event = value as { version: number; commandId: string; sourceDeviceId: string; targetDeviceId: string; scope: string; data: unknown };
       const expected = libraryRequests.get(event.commandId);
       if (!expected || event.version !== 1 || event.sourceDeviceId !== expected.peer || event.targetDeviceId !== id || event.scope !== expected.scope || !validLibraryPage(event.data)) return;
       libraryRequests.delete(event.commandId);
+      if (event.scope === "artwork" && event.data.image && expected.id) { const image = event.data.image; setArtworks(old => ({ ...old, [expected.id!]: image })); }
+      if (event.data.items) for (const item of event.data.items.slice(0, 8)) {
+        if (item.coverArt) void send(expected.peer, 'library_request', { scope: 'artwork', id: item.coverArt }).catch(() => {});
+      }
       if (event.scope === "artwork" && event.data.image && latestArtwork.get(expected.peer) === event.commandId) setArtwork({ deviceId: expected.peer, image: event.data.image });
       else if (latestLibrary === event.commandId) setLibrary({ deviceId: expected.peer, scope: event.scope, data: event.data });
     };
     const pending = new Map<string, { target: string; timer: ReturnType<typeof setTimeout>; resolve: () => void; reject: (e: Error) => void }>();
     const publish = () => { if (!stopped) { setStates({ ...live }); setPlaying(personalMusicPlaying(live)); } };
-    const send = async (peer: string, type: CommandType, payload: Record<string, unknown> = {}) => {
-      if (!channel || stopped || !peers.some(d => d.deviceId === peer)) throw Error("Player is offline.");
+    const send = async (peer: string, type: CommandType, payload: Record<string, unknown> = {}, nowPlaying = false) => {
+      if (stopped || (!channel && localDevice !== peer) || !peers.some(d => d.deviceId === peer)) throw Error("Player is offline.");
       if (pending.size >= 32) throw Error("Too many pending Player commands.");
       const command = makeCommand(id, peer, type, payload, live[peer]?.playbackSessionId ?? null);
       if (type === "library_request") {
-        libraryRequests.set(command.id, { peer, scope: String(payload.scope) });
-        if (payload.scope === "artwork") latestArtwork.set(peer, command.id);
+        libraryRequests.set(command.id, { peer, scope: String(payload.scope), id: typeof payload.id === "string" ? payload.id : undefined });
+        if (payload.scope === "artwork" && nowPlaying) latestArtwork.set(peer, command.id);
         if (payload.scope !== "artwork") { latestLibrary = command.id; setLibrary(null); }
         while (libraryRequests.size > 32) libraryRequests.delete(libraryRequests.keys().next().value!);
       }
@@ -87,7 +92,8 @@ export function usePlayerConnect(userId?: string) {
             if (result.ok) return;
             localDevice = null; setTransport("realtime");
           }
-          const result = await channel!.send({ type: "broadcast", event: "player_command", payload: command });
+          if (!channel) { fail("Player transport disconnected."); return; }
+          const result = await channel.send({ type: "broadcast", event: "player_command", payload: command });
           if (result !== "ok") fail("Could not deliver the Player command.");
         })().catch(() => fail("Could not deliver the Player command."));
       });
@@ -104,7 +110,7 @@ export function usePlayerConnect(userId?: string) {
         covers.set(next.deviceId, cover);
         setArtwork(null);
         if (cover && peers.find(p => p.deviceId === next.deviceId)?.capabilities.includes('library'))
-          void send(next.deviceId, 'library_request', { scope: 'artwork', id: cover }).catch(() => {});
+          void send(next.deviceId, 'library_request', { scope: 'artwork', id: cover }, true).catch(() => {});
       }
     };
     const ack = (value: unknown) => {
@@ -116,7 +122,10 @@ export function usePlayerConnect(userId?: string) {
     };
     const offLocal = native?.onPlayerLocalEvent?.(event => {
       if (stopped) return;
-      if (event.type === "offline") { localDevice = null; setTransport("realtime"); }
+      if (event.type === "offline") {
+        const disconnected = localDevice; localDevice = null; setTransport("realtime");
+        for (const [key, p] of pending) if (p.target === disconnected) { clearTimeout(p.timer); pending.delete(key); p.reject(Error("Local Player disconnected; command outcome is unconfirmed.")); }
+      }
       else if (event.type === "player_state") receive(event.payload);
       else if (event.type === "player_ack") ack(event.payload);
       else if (event.type === "player_library") receiveLibrary(event.payload);
@@ -137,6 +146,7 @@ export function usePlayerConnect(userId?: string) {
       const session = (await supabase.auth.getSession()).data.session;
       if (stopped) return;
       if (!hasPlayerSession(session?.access_token)) throw Error("A full account session is required to connect Player. Sign in again in the desktop app.");
+      await supabase.realtime.setAuth(session!.access_token);
       // Existing Player requires the source controller device to be registered under this auth session.
       const metadata = { name: "Rubix Launcher", platform: window.rubix?.isElectron ? "windows" : "web",
         client_version: "1.9.1", capabilities: [] as Json, last_seen_at: new Date().toISOString() };
@@ -176,6 +186,7 @@ export function usePlayerConnect(userId?: string) {
             void channel!.track({ deviceId: id, name: "Rubix Launcher", platform: window.rubix?.isElectron ? "windows" : "web", version: "1.9.1", capabilities: [], serverId: null });
             for (const d of peers) void send(d.deviceId, "state_request").catch(() => {});
           } else if (["CLOSED", "CHANNEL_ERROR", "TIMED_OUT"].includes(state)) {
+            pending.forEach(p => { clearTimeout(p.timer); p.reject(Error("Player disconnected; command outcome is unconfirmed.")); }); pending.clear();
             peers = []; for (const key of Object.keys(live)) delete live[key];
             setDevices([]); setTarget(null); publish();
             setError("Player connection is unavailable. Local game soundtracks remain available.");
@@ -193,6 +204,6 @@ export function usePlayerConnect(userId?: string) {
     };
   }, [userId]);
   const state = target ? states[target] : undefined;
-  return { devices, states, state, target, setTarget, status, error, playing, transport, library: library?.deviceId === target ? library : null, artwork: artwork?.deviceId === target ? artwork.image : null,
+  return { devices, states, state, target, setTarget, status, error, playing, transport, artworks, library: library?.deviceId === target ? library : null, artwork: artwork?.deviceId === target ? artwork.image : null,
     command: (type: CommandType, payload: Record<string, unknown> = {}) => target && sendRef.current ? sendRef.current(target, type, payload) : Promise.reject(Error("No online Player selected.")) };
 }

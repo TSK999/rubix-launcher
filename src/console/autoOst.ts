@@ -1,3 +1,4 @@
+import { writeLocalJson } from "@/lib/library-storage";
 // Automatic game soundtracks: finds each library game's theme on KHInsider through the
 // desktop app, scores the candidates deterministically and remembers the result locally.
 // A soundtrack the user set by hand always wins; nothing here touches it.
@@ -216,7 +217,7 @@ const subscribe = (l: () => void) => {
 const save = (next: OstMap) => {
   entries = next;
   try {
-    localStorage.setItem(KEY, JSON.stringify(entries));
+    writeLocalJson(KEY, entries);
   } catch {
     /* storage full — matches stay for this session */
   }

@@ -54,13 +54,16 @@ pub fn local_connect_start(app: tauri::AppHandle, user_id: String, device_id: St
         let generation = generation.clone();
         let app = app.clone();
         std::thread::spawn(move || {
-          let _ = reader.get_ref().set_read_timeout(Some(Duration::from_secs(120)));
+          let _ = reader.get_ref().set_read_timeout(None);
           while generation.load(Ordering::SeqCst) == stamp {
             let mut line = String::new();
             if reader.by_ref().take(240002).read_line(&mut line).unwrap_or(0) == 0 || line.len() > 240001 { break }
             let Ok(message) = serde_json::from_str::<Value>(&line) else { break };
             if message["type"] == "player_command" { let _ = app.emit("rubix:local-command", message["payload"].clone()); }
           }
+          // EOF or invalid data must close every clone so Launcher sees offline,
+          // not a writable socket whose command reader has silently stopped.
+          let _ = reader.get_ref().shutdown(Shutdown::Both);
         });
       }
     });

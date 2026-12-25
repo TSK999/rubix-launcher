@@ -45,6 +45,8 @@ import { THEME_FILE_EXT } from "@/lib/theme-schema";
 import { STORAGE_KEY, getGameSource, type Game, type GameSource } from "@/lib/game-types";
 import { launchLibraryGame } from "@/lib/launch-game";
 
+import { readLibrary, writeLibrary } from "@/lib/library-storage";
+
 const RECENT_WINDOW_DAYS = 30;
 
 import { useIsMobile } from "@/hooks/use-mobile";
@@ -76,7 +78,11 @@ const Index = () => {
     toast("Reset to default theme");
   };
 
-  const [games, setGames] = useState<Game[]>([]);
+  const libraryError = useRef(false);
+  const [games, setGames] = useState<Game[]>(() => {
+    try { return readLibrary(); } catch { libraryError.current = true; return []; }
+  });
+  const initialGames = useRef(games);
   const [search, setSearch] = useState("");
   const [collection, setCollection] = useState<Collection>("all");
   const [genre, setGenre] = useState<string | null>(null);
@@ -94,18 +100,15 @@ const Index = () => {
   const [detailId, setDetailId] = useState<string | null>(null);
   const [launchingGame, setLaunchingGame] = useState<Game | null>(null);
 
-  // Load
   useEffect(() => {
     document.title = "RUBIX Launcher — Your game library";
-    try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      if (raw) setGames(JSON.parse(raw));
-    } catch {}
+    if (libraryError.current) toast.error("Your saved library could not be read. It has been preserved; no changes will be saved.");
   }, []);
 
-  // Persist
   useEffect(() => {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(games));
+    if (games === initialGames.current || libraryError.current) return;
+    try { writeLibrary(games); window.dispatchEvent(new Event("rubix:games-changed")); }
+    catch { libraryError.current = true; toast.error("Could not save the library. Your previous data has been preserved."); }
   }, [games]);
 
   const sensors = useSensors(

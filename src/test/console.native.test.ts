@@ -96,10 +96,10 @@ describe('native game services IPC', () => {
     expect((await f.invoke('console:pause-game', { exePath: exe })).ok).toBe(false);
     expect(f.requests).toHaveLength(0);
     await f.invoke('console:sessions', [{ id: 'g', exePath: exe }]);
-    expect((await f.invoke('console:pause-game', { exePath: exe })).ok).toBe(true);
+    expect((await f.invoke('console:pause-game', { exePath: exe })).ok).toBe(false);
     expect((await f.invoke('console:pause-game', { exePath: 'C:\\Windows\\explorer.exe' })).ok).toBe(false);
     expect((await f.invoke('console:game-status', { exePath: exe }, {})).error).toBe('Untrusted window.');
-    expect(f.requests).toEqual([{ cmd: 'pause', path: exe }]);
+    expect(f.requests).toEqual([]);
   });
   it('rejects out-of-range volumes and forwards valid ones', async () => {
     const f = nativeFixture();
@@ -132,7 +132,7 @@ describe('native game services IPC', () => {
   it('keeps working without a native service', async () => {
     const f = fixture();
     await f.invoke('console:sessions', [{ id: 'game', exePath: f.processPath }]);
-    expect((await f.invoke('console:pause-game', { exePath: f.processPath })).error).toBe('Requires Windows desktop.');
+    expect((await f.invoke('console:pause-game', { exePath: f.processPath })).error).toBe("Use the game's own pause menu. Process suspension is disabled.");
   });
 });
 
@@ -143,9 +143,9 @@ describe('Control Centre game rules', () => {
     expect(pauseState({ ok: true, running: true, pauseSupported: true }).action).toBe('pause');
     expect(pauseState({ ok: true, running: true, paused: true }).action).toBe('resume');
   });
-  it('claims input isolation only while the game is paused', () => {
+  it('never claims verified input isolation', () => {
     expect(inputIsolation({ ok: true, running: true })).toMatch(/may still receive/);
-    expect(inputIsolation({ ok: true, running: true, paused: true })).toMatch(/receives no controller input/);
+    expect(inputIsolation({ ok: true, running: true, paused: true })).toMatch(/isolation is not verified/);
   });
   it('steps game volume in tenths within 0–1', () => {
     expect(stepVolume(0.95, 1)).toBe(1);

@@ -12,7 +12,7 @@ import { ALL_WIDGETS, updateSettings, useConsoleSettings, type WidgetId } from "
 import { artworkFor, formatBytes, timeAgo, titleOf, useFriends, usePlayerHistory, useRecentScreenshots, useStamps, useUpdater } from "../data";
 import { Art, glass } from "../ui";
 
-const card = cn("rounded-xl p-5 text-left", glass);
+const card = cn("min-w-0 overflow-hidden rounded-xl p-5 text-left", glass);
 const cardTitle = "mb-3 text-xs font-medium uppercase tracking-[0.2em] text-foreground/55";
 
 export const useSystemInfo = () =>
@@ -66,7 +66,7 @@ export const WelcomeHub = () => {
   const activeUploads = uploads.filter((u) => ["queued", "preparing", "uploading", "processing"].includes(u.status));
 
   const gameRow = (list: typeof recent) => (
-    <div className="flex gap-3" data-nav-row="">
+    <div className="rubix-scroll-dark flex gap-3 overflow-x-auto" data-nav-row="">
       {list.map((g) => (
         <NavButton
           key={g.id}
@@ -163,9 +163,9 @@ export const WelcomeHub = () => {
       <div className={cn(card, "col-span-2")}>
         <p className={cardTitle}>Recent screenshots</p>
         {shots?.length ? (
-          <div className="flex gap-3">
+          <div className="rubix-scroll-dark flex gap-3 overflow-x-auto">
             {shots.slice(0, 4).map((s) => (
-              <img key={s.id} src={s.url} alt="" loading="lazy" className="h-24 w-40 rounded-lg object-cover" />
+              <img key={s.id} src={s.url} alt="" loading="lazy" className="h-24 w-40 shrink-0 rounded-lg object-cover" />
             ))}
           </div>
         ) : (
@@ -233,7 +233,7 @@ export const WelcomeHub = () => {
           Customise hub
         </NavButton>
       </div>
-      <div className="grid grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 gap-4 2xl:grid-cols-4">
         {visible.map((w) => (
           <div key={w} className="contents">
             {widgets[w]}

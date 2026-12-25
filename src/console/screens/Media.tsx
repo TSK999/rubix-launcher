@@ -62,15 +62,15 @@ export const Media = () => {
               tile === t.id ? "opacity-100" : "opacity-70",
             )}
           >
-            {t.id === "now" && track?.album_art ? <img src={track.album_art} alt="" className="h-full w-full object-cover" /> : t.icon}
+            {t.id === "now" && (c.player.artwork || track?.album_art) ? <img src={c.player.artwork || track!.album_art} alt="" className="h-full w-full object-cover" /> : t.icon}
           </NavButton>
         ))}
       </div>
       <p className="pl-[5vw] pt-3 text-xl font-medium">{tiles.find((t) => t.id === tile)?.label}</p>
 
-      <div className="min-h-0 flex-1 overflow-y-auto px-[5vw] pb-12 pt-8">
+      <div className="rubix-scroll-dark min-h-0 flex-1 overflow-y-auto px-[5vw] pb-12 pt-8">
         {tile === "now" &&
-          (track ? (
+          (c.player.state ? <PlayerControls compact={false} /> : track ? (
             <div className="flex items-center gap-8">
               {track.album_art && <img src={track.album_art} alt="" className="h-56 w-56 rounded-xl object-cover shadow-2xl" />}
               <div className="min-w-0">
@@ -114,47 +114,7 @@ export const Media = () => {
             </div>
           ))}
 
-        {tile === "player" && (
-          <div className="grid max-w-6xl grid-cols-2 gap-12">
-            <section className="col-span-2 max-w-3xl"><PlayerControls /></section>
-            <section>
-              <SectionTitle>Recently played</SectionTitle>
-              {isError ? (
-                <Unavailable>Rubix Player history couldn't be loaded.</Unavailable>
-              ) : history?.length ? (
-                <ul className="space-y-1">
-                  {history.slice(0, 12).map((h) => (
-                    <li key={h.event_id} className={cn("flex items-center gap-4 rounded-lg px-4 py-3", glass)}>
-                      <ListMusic className="h-5 w-5 shrink-0 text-foreground/50" />
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate text-lg">{h.title}</span>
-                        <span className="block truncate text-sm text-foreground/60">{h.artist}</span>
-                      </span>
-                      <span className="shrink-0 text-sm text-foreground/50">{timeAgo(h.started_at)}</span>
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <Unavailable>No listening history yet. Tracks you play in Rubix Player with this account show up here.</Unavailable>
-              )}
-            </section>
-            <section>
-              <SectionTitle>Albums</SectionTitle>
-              {albums.length ? (
-                <ul className="grid grid-cols-2 gap-3">
-                  {albums.map((a) => (
-                    <li key={a.album} className={cn("rounded-lg p-4", glass)}>
-                      <p className="truncate text-lg">{a.album}</p>
-                      <p className="truncate text-sm text-foreground/60">{a.artist}</p>
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <Unavailable>Albums from your Rubix Player history appear here.</Unavailable>
-              )}
-            </section>
-          </div>
-        )}
+        {tile === "player" && <PlayerControls compact={false} />}
 
         {tile === "spotify" && (
           <div className="max-w-2xl space-y-4">

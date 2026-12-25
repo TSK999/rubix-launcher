@@ -1,3 +1,4 @@
+import { readLibrary, writeLibrary } from "@/lib/library-storage";
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
@@ -23,9 +24,9 @@ const readGames = (): Game[] => {
   if (raw !== gamesRaw) {
     gamesRaw = raw;
     try {
-      gamesParsed = raw ? (JSON.parse(raw) as Game[]) : [];
+      gamesParsed = readLibrary();
     } catch {
-      gamesParsed = [];
+      /* Preserve the last valid snapshot on corrupt storage. */
     }
   }
   return gamesParsed;
@@ -42,7 +43,7 @@ const subscribeGames = (l: () => void) => {
 
 export const updateLibraryGame = (id: string, patch: Partial<Game> | ((g: Game) => Partial<Game>)) => {
   const next = readGames().map((g) => (g.id === id ? { ...g, ...(typeof patch === "function" ? patch(g) : patch) } : g));
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+  writeLibrary(next);
   window.dispatchEvent(new Event(GAMES_EVENT));
 };
 

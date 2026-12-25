@@ -1,3 +1,4 @@
+import { writeLocalJson } from "@/lib/library-storage";
 import { useSyncExternalStore } from "react";
 
 export type Soundtrack = {
@@ -55,7 +56,7 @@ export const setCustomization = (gameId: string, patch: Partial<GameCustomizatio
   });
   current = { ...current, [gameId]: next };
   try {
-    localStorage.setItem(KEY, JSON.stringify(current));
+    writeLocalJson(KEY, current);
   } catch {
     /* ignore */
   }

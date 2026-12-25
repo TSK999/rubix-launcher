@@ -1,9 +1,11 @@
-# v1.9.1 status
-- [x] Launcher Player protocol, device discovery, acknowledged controls and personal-music priority.
-- [x] Player package applied to Rubix Player 0.5.1 in a working copy; 170 Player tests and 72 core tests pass; Windows program compiled.
-- [x] Native Windows service: Home/Guide/PS button, safe pause, per-game volume, GPU load and video memory, focus restoration, DualSense battery.
-- [x] Interface sound bus with limiter and loudness evening.
-- [x] Windows installers built for Launcher 1.9.1 and Player 0.5.1 (in Files).
-- [ ] Publish the Player changes to TSK999/Rubix-player-IOS: no write access from here; apply `docs/rubix-player/local-connect/`.
-- [ ] Install both apps on Windows and verify with real hardware: Home buttons, pause, volume, GPU readings, focus return, Player catalogue and artwork, audible output.
-- [ ] Frame rate reporting: no supported Windows counter without extra tracing tools; not implemented.
+# 1.9.1 correction release gate — NOT met
+- [x] Protect library writes; stable Electron identity, backup-first non-destructive legacy recovery, interrupted-copy retention.
+- [x] Correct Player command presence/ACK ordering and silent TCP idle-reader shutdown in local Player source and prepared package; registration/revocation authentication retained.
+- [x] Restore Media icon transport/timeline/queue/carousels and separate current/catalogue covers; move diagnostics to Settings; contain Welcome Hub overflow; Games unchanged.
+- [x] Audit native safety/audio priority; disable unverified suspension, keep existing KHInsider and suppression engine.
+- [x] Launcher 87 tests, Player 174 tests, six signed-in browser checks and production-assets startup comparison; no Windows claims.
+- [x] Build corrected Launcher Windows EXE installer; inspect packaged native/persistence/Player modules.
+- [x] Player final Windows cross-build and corrected EXE installer completed; source archive and evidence report saved.
+- [ ] Recover real user data / identify failed installer: requires user's Windows profile and installer answer; never request account session files.
+- [ ] Real populated 1.9.0 → 1.9.1 Windows upgrade, Electron cold/warm timings and physical controller/Player/audio/focus/native checks: Windows machine unavailable here.
+- [ ] Apply/publish Player changes to TSK999/Rubix-player-IOS: source delivered, remote write access not available.

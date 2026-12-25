@@ -2,6 +2,10 @@ const { app, BrowserWindow, ipcMain, shell, dialog, globalShortcut, desktopCaptu
 const path = require("path");
 const fs = require("fs");
 const { spawn } = require("child_process");
+// Identity is fixed before any service reads userData. Keep file:// + HashRouter unchanged.
+if (!app.requestSingleInstanceLock()) app.exit(0);
+const persistence = require("./persistence.cjs");
+persistence.initialize(app);
 const { autoUpdater } = require("electron-updater");
 const log = require("electron-log");
 const ffmpegManager = require("./clipping/ffmpeg-manager.cjs");
@@ -28,6 +32,11 @@ autoUpdater.allowPrerelease = true;
 autoUpdater.channel = "latest";
 
 let mainWindow = null;
+app.on("second-instance", () => {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.show(); mainWindow.focus();
+});
 
 // Persist release notes between download → next launch (after install)
 const pendingNotesPath = () =>
@@ -148,6 +157,7 @@ function createWindow() {
 
   // Kick off an update check shortly after the window is ready (only in packaged builds)
   mainWindow.webContents.once("did-finish-load", () => {
+    setTimeout(() => void persistence.backup(app, session, log).catch(error => log.error("Profile backup failed; existing data was not reset", error)), 5000);
     if (app.isPackaged) {
       setTimeout(() => {
         autoUpdater.checkForUpdates().catch((err) => log.warn("Update check failed", err));

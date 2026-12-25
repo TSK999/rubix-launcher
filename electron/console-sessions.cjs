@@ -69,8 +69,8 @@ module.exports = function register(getWindow, native = noNative) {
     const [xinput, extra] = await Promise.all([windows('battery'), native.available ? native.request('battery') : null]);
     return extra?.ok && Array.isArray(extra.dualsense) ? { ...xinput, ok: xinput.ok || extra.dualsense.length > 0, dualsense: extra.dualsense } : xinput;
   });
-  handle('console:game-status', (_e, p) => game('status', p));
-  handle('console:pause-game', (_e, p) => game('pause', p));
+  handle('console:game-status', async (_e, p) => { const res = await game('status', p); return { ...res, pauseSupported: false, pauseReason: "Use the game's own pause menu; safe native pause has not been verified." }; });
+  handle('console:pause-game', () => ({ ok: false, error: "Use the game's own pause menu. Process suspension is disabled." }));
   handle('console:unpause-game', (_e, p) => game('unpause', p));
   handle('console:game-volume', (_e, p) => typeof p?.value === 'number' && p.value >= 0 && p.value <= 1 ? game('volume', p, { value: Math.round(p.value * 100) / 100 }) : { ok: false, error: 'Invalid volume.' });
   handle('console:home-watch', (_e, on) => typeof on === 'boolean' ? native.request('home', { on }) : { ok: false, error: 'Invalid value.' });

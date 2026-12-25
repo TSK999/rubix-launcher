@@ -59,3 +59,18 @@ The sandbox sign-in used for browser checks does not carry `session_id`, so the 
 - Player cross-compiled for Windows (x86_64-pc-windows-gnu, Rust 1.99.1) on Linux. The library crate type was reduced to `rlib` for that build only, because the GNU linker cannot export that many symbols from the unused `cdylib`. Tauri's own bundler crashed on Linux, so the installer was made with a plain NSIS script; it does not install WebView2 (present on Windows 11 and most Windows 10).
 - Launcher: 75 tests pass (65 earlier + 10 new). Helper compiled with Mono's C# 5 compiler and its request protocol exercised under Mono through the real `windows-service.cjs`. Installer made with @electron/packager and NSIS, without the electron-builder update feed.
 - Neither installer nor any Windows API call has been run on Windows. No controller, game, anti-cheat product or audio device was involved.
+
+## Correction release gate (2026-12-25, supersedes earlier completion claims)
+
+- Player commands no longer depend on the arrival of presence sync. Both source and destination must still be registered and unrevoked under the current authenticated account.
+- The application ACK is returned after execution, before state publication; a slow broadcast no longer blocks local command acknowledgements. Failed execution returns a negative ACK. Mutations are not replayed with a new command ID.
+- The authenticated TCP reader no longer expires silently after 120 seconds of inactivity. Reader exit shuts down all socket clones so Launcher can detect disconnection.
+- Launcher sends its actual account token to the private realtime channel, validates exact command/source/target ACKs, and rejects pending commands on disconnection.
+- Catalogue cover requests cannot replace the now-playing cover. Catalogue images and current-track artwork are separate.
+- **Process suspension is disabled in the Launcher.** Absence of known anti-cheat names is not evidence a game is safe to freeze. Input isolation is not verified. Use the game's own pause menu.
+- Existing whole-profile storage is preserved. Library/settings writes keep previous JSON values; malformed library data is never replaced with an empty default.
+- This release is NOT approved for production: neither installer has been run on Windows, the user's lost data has not been inspected/recovered, and a real populated 1.9.0-to-1.9.1 installer upgrade has not been exercised.
+- Current checks: 174 Player app tests; Launcher final count is in the correction report. Local sockets exercised against an authenticated protocol fixture on Linux, not two actual Windows applications. The 72 core tests quoted above are from the earlier turn, not rerun for this correction.
+
+### Final correction artifacts
+Launcher 1.9.1 and Player 0.5.1 correction EXE installers built successfully with NSIS on Linux. Player's final Windows binary includes the idle-reader fix. Launcher: 87 passing tests; Player: 174 app tests. Report and source archive accompany the candidates. Neither Windows installer has been run; release gate remains open.

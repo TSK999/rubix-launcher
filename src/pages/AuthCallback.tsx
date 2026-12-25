@@ -1,3 +1,4 @@
+import { writeLibrary } from "@/lib/library-storage";
 import { useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { Loader2, AlertTriangle, Gamepad2 } from "lucide-react";
@@ -96,7 +97,7 @@ const AuthCallback = () => {
           }));
 
         const merged = [...newGames, ...existing];
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(merged));
+        writeLibrary(merged);
 
         toast.success("Welcome!", {
           description: `${newGames.length} new games added · ${list.length} total in your Steam library`,
