@@ -1,3 +1,4 @@
+import { webOrigin } from "@/lib/web-origin";
 import { readLibrary, writeLibrary } from "@/lib/library-storage";
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
@@ -55,7 +56,7 @@ const Login = () => {
       email,
       password,
       options: {
-        emailRedirectTo: `${window.location.origin}/`,
+        emailRedirectTo: `${webOrigin()}/`,
         data: { username, display_name: username },
       },
     });
@@ -79,7 +80,7 @@ const Login = () => {
     }
     setRecovering(true);
     const { error } = await supabase.auth.resetPasswordForEmail(email, {
-      redirectTo: `${window.location.origin}/reset-password`,
+      redirectTo: `${webOrigin()}/reset-password`,
     });
     setRecovering(false);
     if (error) {

@@ -45,18 +45,6 @@ const launchCheckedGame = async (g: Game, opts?: { args?: string; processChecked
       return { ok: !!resumed?.ok, kind: "info", message: resumed?.ok ? `Resumed ${g.title}` : `${g.title} is already running`, description: resumed?.error || "No second instance was started." };
     }
   }
-  prepareClipTarget(g);
-  // Passport: record launch + evaluate stamp eligibility (non-blocking)
-  void (async () => { try {
-    const { data: { user } } = await supabase.auth.getUser();
-    if (user) {
-      const { recordGameLaunch } = await import("@/lib/passport");
-      void recordGameLaunch(user.id, g);
-    }
-  } catch {
-    /* non-fatal */
-  } })();
-
   const rubix = window.rubix;
   const desktop = !!rubix?.isElectron;
 
@@ -123,6 +111,18 @@ const launchingIds = new Set<string>();
 export const launchLibraryGame = async (g: Game, opts?: { args?: string; processChecked?: boolean }): Promise<LaunchResult> => {
   if (launchingIds.has(g.id)) return { ok: false, kind: "info", message: "This game launch is already being checked", description: "No duplicate was started." };
   launchingIds.add(g.id);
-  try { return await launchCheckedGame(g, opts); }
+  try {
+    const result = await launchCheckedGame(g, opts);
+    if (result.ok && result.kind === "success") {
+      prepareClipTarget(g);
+      void (async () => {
+        const { data: { user } } = await supabase.auth.getUser();
+        if (user) await (await import("@/lib/passport")).recordGameLaunch(user.id, g);
+      })().catch(() => console.warn("Could not start playtime tracking"));
+    }
+    return result;
+  } catch (e) {
+    return {ok:false, kind:"error",message:"Could not start game", description:String(e)};
+  }
   finally { launchingIds.delete(g.id); }
 };

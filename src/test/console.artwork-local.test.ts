@@ -18,7 +18,7 @@ it('discovers real squares, rejects portrait images, and uses a bounded derivati
   expect(result).toMatchObject({ok:true,dataUrl:'data:image/png;base64,AAAA'});
   expect(f.reads.some(p=>p.endsWith('123_portrait.png'))).toBe(true);expect(f.reads.some(p=>p.endsWith('123_square.png'))).toBe(true);
   expect(f.reads.some(p=>p.endsWith('999_square.png'))).toBe(false);
-  expect([...f.disk.keys()][0]).toMatch(/^\/profile\/console-square-v1\/[a-f0-9]{64}\.json$/);
+  expect([...f.disk.keys()][0].replace(/\\/g,"/")).toMatch(/^\/profile\/console-square-v1\/[a-f0-9]{64}\.json$/);
 });
 it('matches custom titles exactly and rejects unknown matches and other windows',async()=>{
   const f=fixture();expect((await f.call({title:'custom game'})).ok).toBe(true);

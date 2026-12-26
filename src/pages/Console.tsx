@@ -208,7 +208,7 @@ const Shell = () => {
     const off = native.onOverlayShortcut(() => {
       lastNativeHome.current = Date.now();
       const current = consoleState.current;
-      if (controlOpen.current) { const game = current.games.find(g => current.sessions.data?.sessions.some(s => s.id === g.id && s.running)); if (game) void current.resume(game); else current.setControlCentre(false); }
+      if (controlOpen.current) { const game = current.games.filter(g => current.sessions.data?.sessions.some(s => s.id === g.id && s.running)).sort((a,b) => Number(b.id === current.runningId) - Number(a.id === current.runningId))[0]; if (game) void current.resume(game); else current.setControlCentre(false); }
       else current.setControlCentre(true);
     });
     return () => {
@@ -228,7 +228,7 @@ const Shell = () => {
 
   useGlobalAction("home", () => {
     if (Date.now() - lastNativeHome.current < 500) return; // Native and browser may observe the same PS press.
-    if (c.controlCentre) { const game = c.games.find(g => c.sessions.data?.sessions.some(s => s.id === g.id && s.running)); if (game) void c.resume(game); else c.setControlCentre(false); }
+    if (c.controlCentre) { const game = c.games.filter(g => c.sessions.data?.sessions.some(s => s.id === g.id && s.running)).sort((a,b) => Number(b.id === c.runningId) - Number(a.id === c.runningId))[0]; if (game) void c.resume(game); else c.setControlCentre(false); }
     else c.setControlCentre(true);
   });
 

@@ -125,7 +125,6 @@ const Store = () => {
               Discover games <span className="bg-clip-text text-transparent bg-[image:var(--gradient-primary)]">crafted by Everyone</span>.
             </h1>
             <p className="text-muted-foreground mt-4 max-w-2xl text-lg">
-              ​
             </p>
 
             {featured && (

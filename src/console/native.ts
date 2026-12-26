@@ -23,7 +23,7 @@ const isExe = (g?: Pick<Game, "path">) => typeof g?.path === "string" && /^[a-z]
 export function useGameNative(game: Game | undefined, active: boolean) {
   const api = window.rubix?.console;
   const qc = useQueryClient();
-  const key = ["console", "game-native", game?.id];
+  const key = ["console", "game-native", game?.id, game?.path];
   const query = useQuery({
     queryKey: key,
     enabled: active && !!api?.gameStatus && isExe(game),

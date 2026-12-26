@@ -1,39 +1,39 @@
 name: Release
-
 on:
   push:
-    tags:
-      - 'v*'
-
+    tags: ["v*"]
 permissions:
-  contents: write
-
+  contents: read
 jobs:
-  release:
+  build:
     runs-on: windows-latest
-
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
+      - uses: actions/checkout@v4
         with:
-          node-version: 20
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26.13.0
           cache: npm
-
-      - name: Install dependencies
-        run: npm install --no-audit --no-fund
-
-      - name: Build web assets
-        run: npm run build
-
+      - name: Validate release version
+        shell: pwsh
+        run: |
+          $v = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          if ("v$v" -ne $env:GITHUB_REF_NAME) { throw "Tag differs from package version" }
+      - run: npm ci --no-fund --ignore-scripts
+      - run: npm run typecheck
+      - run: npm run lint:release
+      - run: npm test
+      - run: npm run test:native
+      - run: python -B -m unittest discover -s scripts/recovery
+      - run: npm run build
       - name: Download FFmpeg (Windows static build)
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path resources/bin | Out-Null
           $zip = "$env:RUNNER_TEMP\ffmpeg.zip"
           Invoke-WebRequest -Uri "https://github.com/GyanD/codexffmpeg/releases/download/7.1/ffmpeg-7.1-essentials_build.zip" -OutFile $zip
+          if ((Get-FileHash $zip).Hash -ne "FA7D4D7E795DB0E2503F49F105F46ED5852386F0CFDD819899BE3B65EBDE24FC") { throw "FFmpeg checksum mismatch" }
           Expand-Archive -Path $zip -DestinationPath "$env:RUNNER_TEMP\ffmpeg" -Force
           $bin = Get-ChildItem "$env:RUNNER_TEMP\ffmpeg" -Recurse -Filter ffmpeg.exe | Select-Object -First 1
           Copy-Item $bin.FullName resources/bin/ffmpeg.exe -Force
@@ -41,13 +41,50 @@ jobs:
           Copy-Item $probe.FullName resources/bin/ffprobe.exe -Force
           Get-Item resources/bin/ffmpeg.exe, resources/bin/ffprobe.exe | Format-Table Name, Length
 
-      - name: Build & publish Windows installer
+      - name: Package release candidate
+        if: contains(github.ref_name, '-')
+        run: npm run package:win
+      - name: Package signed stable release
+        if: "!contains(github.ref_name, '-')"
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: npx electron-builder --win --publish always
-
-      - name: Promote draft release to published
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+        shell: pwsh
+        run: |
+          if (!$env:CSC_LINK) { throw "Signing credentials required for stable builds" }
+          npm run package:win
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $exe = Get-Item installer-release/*.exe
+          if ((Get-AuthenticodeSignature $exe.FullName).Status -ne 'Valid') { throw "Invalid installer signature" }
+          if (!(Select-String '^publisherName:' installer-release/win-unpacked/resources/app-update.yml)) { throw "Missing publisher" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: |
+            installer-release/*.exe
+            installer-release/*.blockmap
+            installer-release/*.yml
+            !installer-release/builder-*.yml
+          if-no-files-found: error
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows
+      - name: Publish verified artifacts
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         shell: bash
-        run: gh release edit "${GITHUB_REF_NAME}" --draft=false --latest
+        run: |
+          set -euo pipefail
+          sha256sum *.exe > SHA256SUMS.txt
+          if [[ "$GITHUB_REF_NAME" == *-* ]]; then
+            gh release create "$GITHUB_REF_NAME" --verify-tag --prerelease --latest=false --title "RUBIX Launcher $GITHUB_REF_NAME" --notes "Windows x64 release candidate. Unsigned, manual install only. Back up your library first. Includes sandboxing, faster game detection, recording and library fixes. Private upload and Spotify backend changes require deployment. See docs/releases/1.9.3-rc.1.md." *.exe SHA256SUMS.txt
+          else
+            gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes *.exe *.blockmap latest.yml SHA256SUMS.txt
+          fi

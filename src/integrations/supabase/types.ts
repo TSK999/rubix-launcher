@@ -2101,6 +2101,11 @@ export type Database = {
       }
     }
     Functions: {
+      private_clip_storage_ready: { Args: never; Returns: boolean }
+      apply_game_delta: {
+        Args: {event_id:string; game:string; title:string; seconds:number; longest:number; starts:number}
+        Returns: undefined
+      }
       are_rubix_friends: { Args: { _a: string; _b: string }; Returns: boolean }
       can_view_lfg_post: {
         Args: { _post_id: string; _uid: string }

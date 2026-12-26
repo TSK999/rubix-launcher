@@ -43,11 +43,16 @@ const AttachmentView = ({ a }: { a: Attachment }) => {
       return <ClipMessageCard slug={slug} />;
     }
   }
+  return <MediaAttachment key={JSON.stringify([a.storage_path,a.external_url])} a={a} />;
+};
+
+const MediaAttachment = ({a}: {a:Attachment}) => {
   const [url, setUrl] = useState<string | null>(a.external_url ?? null);
   useEffect(() => {
-    if (!a.external_url && a.storage_path) {
-      void getSignedAttachmentUrl(a.storage_path).then(setUrl);
-    }
+    let active=true;
+    if (!a.external_url && a.storage_path)
+      void getSignedAttachmentUrl(a.storage_path).then(value=>{if(active)setUrl(value);});
+    return ()=>{active=false;};
   }, [a.external_url, a.storage_path]);
   if (!url) return <div className="h-32 w-48 rounded-md bg-secondary animate-pulse" />;
   if (a.kind === "image" || a.kind === "gif") {

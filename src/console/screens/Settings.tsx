@@ -1,3 +1,4 @@
+import { signOutHere } from "@/lib/account-actions";
 import { useEffect, useMemo, useState, useRef } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -285,7 +286,7 @@ export const Settings = () => {
         <InfoRow label="Rubix account" value={c.profile ? `@${c.profile.username}` : "Signed in"} />
         <InfoRow label="Steam" value={c.profile?.steam_id ? "Linked" : "Not linked"} />
         <InfoRow label="Spotify" value={c.spotify.connected ? "Connected" : "Not connected"} />
-        <ActionRow label="Sign out" danger onClick={() => void supabase.auth.signOut()} />
+        <ActionRow label="Sign out" danger onClick={() => void signOutHere()} />
       </>
     ),
     Storage: (

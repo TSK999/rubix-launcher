@@ -4,7 +4,7 @@ const path = require('node:path');
 const PRODUCT = 'RUBIX Launcher';
 const LEGACY_NAMES = ['rubix-launcher', 'vite_react_shadcn_ts', 'Rubix Launcher'];
 const hasProfile = dir => ['Local Storage', 'IndexedDB'].some(name => fs.existsSync(path.join(dir, name)));
-const exclude = new Set(['Cache', 'Code Cache', 'GPUCache', 'DawnGraphiteCache', 'DawnWebGPUCache', 'SingletonLock', 'SingletonCookie', 'SingletonSocket']);
+const exclude = new Set(['clip-buffer', 'clips-out', 'Cache', 'Code Cache', 'GPUCache', 'DawnGraphiteCache', 'DawnWebGPUCache', 'SingletonLock', 'SingletonCookie', 'SingletonSocket']);
 function copyProfile(from, to) {
   fs.cpSync(from, to, { recursive: true, errorOnExist: true, force: false, filter: file => !exclude.has(path.basename(file)) && !fs.lstatSync(file).isSymbolicLink() });
 }

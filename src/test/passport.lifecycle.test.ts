@@ -1,0 +1,24 @@
+import { afterEach, expect, it, vi } from "vitest";
+const api=vi.hoisted(()=>({rpc:vi.fn(),getSession:vi.fn()}));
+vi.mock("@/integrations/supabase/client",()=>({supabase:{rpc:api.rpc,auth:{getSession:api.getSession}}}));
+import {recordGameLaunch,playtimeAccount,observeGames,flushCurrentSession} from "@/lib/passport";
+afterEach(()=>{playtimeAccount();localStorage.clear();vi.clearAllMocks();});
+it("retries the same receipt and stops credit after process exit", async()=>{
+  api.getSession.mockResolvedValue({data:{session:{user:{id:"u"}}}});
+  api.rpc.mockResolvedValueOnce({error:{code:"offline"}}).mockResolvedValue({error:null});
+  await recordGameLaunch("u",{id:"g",title:"Test",addedAt:0});
+  await flushCurrentSession("u");
+  expect(api.rpc.mock.calls[0][1].event_id).toEqual(api.rpc.mock.calls[1][1].event_id);
+  const now=Date.now();
+  observeGames(["g"],now);
+  observeGames(["g"],now+5000);
+  observeGames([],now+10000);
+  await vi.waitFor(()=>expect(api.rpc).toHaveBeenCalledTimes(3));
+  expect(api.rpc.mock.calls[2][1].seconds).toBe(5);
+  observeGames(["g"],now+16000);
+  await flushCurrentSession("u");
+  expect(api.rpc).toHaveBeenCalledTimes(3);
+  playtimeAccount("v");
+  await flushCurrentSession("v");
+  expect(api.rpc).toHaveBeenCalledTimes(3);
+});

@@ -34,31 +34,45 @@ export async function importLibrary(archive: LibraryArchive, expectedRaw: string
   const custom = JSON.parse(customRaw ?? '{}');
   if (!safeObject(custom)) throw Error('Unreadable customizations; no changes saved.');
   // New IDs for embedded files prevent overwriting existing user uploads, even on ID collision.
-  const remap: Record<string, string> = {};
+  const newGames = mergeRecoveredGames(current, archive.games).slice(current.length);
+  const additions = Object.fromEntries(Object.entries(archive.customizations).filter(([id])=>!Object.prototype.hasOwnProperty.call(custom,id)));
+  const needed = new Set(refs([newGames,additions]));
+  const remap: Record<string, string> = Object.create(null);
   const d = await db();
   try {
-    const decoded = Object.entries(archive.files).map(([ref, data]) => {
+    const decoded = Object.entries(archive.files).filter(([ref])=>needed.has(ref)).map(([ref, data]) => {
       const key = `import:${crypto.randomUUID()}`; remap[ref] = `file:${key}`;
       const [head, encoded] = data.split(','); const binary = atob(encoded); const bytes = Uint8Array.from(binary, c => c.charCodeAt(0));
       return [key, new Blob([bytes], { type: head.slice(5, head.indexOf(';')) })] as const;
     });
     await new Promise<void>((resolve, reject) => { const t = d.transaction('files', 'readwrite'); t.oncomplete = () => resolve(); t.onabort = t.onerror = () => reject(t.error); for (const [key, blob] of decoded) t.objectStore('files').add(blob, key); });
-  } finally { d.close(); }
+  } catch (error) { d.close(); throw error; }
+  try {
   const replace = (v: unknown): any => typeof v === 'string' ? remap[v] ?? v : Array.isArray(v) ? v.map(replace) : safeObject(v) ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, replace(x)])) : v;
-  const recovered = archive.games.map(g => replace(g) as Game);
+  const recovered = newGames.map(g => replace(g) as Game);
   const next = mergeRecoveredGames(current, recovered);
-  const merged = { ...replace(archive.customizations), ...custom }; // Existing overrides always win.
+  const merged = { ...replace(additions), ...custom }; // Existing overrides always win.
   // Prepare a complete undo snapshot before any local metadata mutation.
   const undo = JSON.stringify({ games: expectedRaw, customizations: customRaw });
-  localStorage.setItem('rubix:library-import:undo:v1', undo);
   if (localStorage.getItem(STORAGE_KEY) !== expectedRaw || localStorage.getItem(CUSTOM) !== customRaw) throw Error('Library changed during import. Nothing was replaced.');
+  if (newGames.length === 0 && !Object.keys(additions).length) return 0;
+  localStorage.setItem('rubix:library-import:undo:v1', undo);
   localStorage.setItem(`${CUSTOM}:backup:v1`, customRaw ?? '{}');
   localStorage.setItem(CUSTOM, JSON.stringify(merged));
   reloadCustomizations();
   try { writeLibrary(next, localStorage, { expectedRaw }); }
   catch (error) { if (customRaw === null) localStorage.removeItem(CUSTOM); else localStorage.setItem(CUSTOM, customRaw); reloadCustomizations(); throw error; }
+  } catch (error) {
+    await new Promise<void>((resolve,reject)=>{
+      const tx=d.transaction("files","readwrite");
+      tx.oncomplete=()=>resolve();
+      tx.onabort=()=>reject(tx.error);
+      for(const id of Object.values(remap)) tx.objectStore("files").delete(id.slice(5));
+    });
+    throw error;
+  } finally { d.close(); }
   window.dispatchEvent(new Event('rubix:games-changed'));
-  return next.length - current.length;
+  return newGames.length;
 }
 export function downloadLibrary(archive: LibraryArchive) {
   const url = URL.createObjectURL(new Blob([JSON.stringify(archive, null, 2)], { type: 'application/json' }));

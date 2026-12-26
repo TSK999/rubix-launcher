@@ -36,7 +36,7 @@ const STATE = {
 };
 
 const listeners = new Set();
-let proc = null;
+let proc = null, generation = 0, retryTimer;
 let state = STATE.IDLE;
 let lastError = "";
 let lastFfmpegArgs = [];
@@ -217,6 +217,8 @@ async function start(options = {}) {
     if (!options.restart) return { ok: true, alreadyRunning: true, encoder: activeEncoder };
     await stop();
   }
+  const run = ++generation;
+  clearTimeout(retryTimer);
   lastOptions = options;
   setState(STATE.STARTING);
 
@@ -234,11 +236,14 @@ async function start(options = {}) {
     setState(STATE.ERROR, "Encoder detection failed: " + (err && err.message));
     return { ok: false, error: lastError };
   }
+  if (run !== generation) return { ok:false, error:"Cancelled" };
   activeEncoder = options.forceSoftwareEncoder
     ? CANDIDATES.find((e) => e.name === "libx264")
     : encoderInfo.selected;
 
-  sessionDir = await ensureSessionDir();
+  const directory = await ensureSessionDir();
+  if (run !== generation) return { ok:false, error:"Cancelled" };
+  sessionDir = directory;
   recentSegments = [];
 
   const video = buildVideoInput(display, framerate);
@@ -309,10 +314,13 @@ async function start(options = {}) {
     if (/error|failed|invalid|cannot/i.test(text)) log.warn("[ffmpeg]", text.trim());
   });
   proc.on("error", (err) => {
+    if (run !== generation) return;
     log.error("[ffmpeg] error", err);
     setState(STATE.ERROR, String(err && err.message));
   });
   proc.on("close", async (code) => {
+    if (run !== generation) return;
+    clearInterval(pruneTimer);
     log.info("[ffmpeg] closed", code, "tail:", stderrTail.slice(-400));
     proc = null;
     if (state === STATE.IDLE) return;
@@ -323,7 +331,8 @@ async function start(options = {}) {
     if (ranFor < 4000 && hadAudio && !options._noAudioRetry) {
       log.warn("[ffmpeg] fast exit with audio — retrying video-only");
       setState(STATE.STARTING, "Audio device failed — retrying video only");
-      setTimeout(() => {
+      retryTimer = setTimeout(() => {
+        if (run !== generation) return;
         start({ ...options, includeDesktopAudio: false, includeMic: false, _noAudioRetry: true })
           .catch((err) => setState(STATE.ERROR, String(err && err.message)));
       }, 250);
@@ -332,7 +341,8 @@ async function start(options = {}) {
     if (ranFor < 4000 && shouldRetryWithSoftware(stderrTail, activeEncoder) && !options._softwareRetry) {
       log.warn("[ffmpeg] fast encoder exit — retrying with libx264");
       setState(STATE.STARTING, "Hardware encoder failed — retrying software encoder");
-      setTimeout(() => {
+      retryTimer = setTimeout(() => {
+        if (run !== generation) return;
         start({ ...options, forceSoftwareEncoder: true, _softwareRetry: true })
           .catch((err) => setState(STATE.ERROR, String(err && err.message)));
       }, 250);
@@ -368,6 +378,8 @@ async function refreshSegments() {
 }
 
 async function stop() {
+  const stopped = ++generation;
+  clearTimeout(retryTimer);
   if (pruneTimer) { clearInterval(pruneTimer); pruneTimer = null; }
   if (proc) {
     try {
@@ -384,7 +396,7 @@ async function stop() {
       child.once("close", () => { clearTimeout(t); resolve(); });
     });
   }
-  setState(STATE.IDLE, "");
+  if (stopped === generation) setState(STATE.IDLE, "");
   return { ok: true };
 }
 

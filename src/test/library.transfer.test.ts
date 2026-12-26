@@ -50,3 +50,21 @@ it('retains a healthier permanent-ID backup after intentional deletions and late
   expect(JSON.parse(localStorage.getItem(`${STORAGE_KEY}:backup:v1`)!)).toEqual(original);
   expect(JSON.parse(localStorage.getItem(`${STORAGE_KEY}:last-populated:v1`)!)).toEqual(original);
 });
+
+it("does not accumulate imported media on duplicate or failed commits",async()=>{
+  const count=()=>new Promise<number>(resolve=>{
+    const req=indexedDB.open("rubix-console",1);
+    req.onsuccess=()=>{const r=req.result.transaction("files").objectStore("files").count();
+      r.onsuccess=()=>{resolve(r.result); req.result.close();};};
+  });
+  const a=archive();a.files={"file:x":"data:image/png;base64,AAAA"};a.customizations.new={cover:"file:x"};
+  await importLibrary(a,null); const n=await count();
+  const raw=localStorage.getItem(STORAGE_KEY);
+  expect(await importLibrary(a,raw)).toBe(0);
+  expect(await count()).toBe(n);
+  a.games=[game("other")];a.customizations={other:{cover:"file:x"}};
+  const fail=vi.spyOn(Storage.prototype,"setItem").mockImplementation(()=>{throw Error("quota");});
+  try {await expect(importLibrary(a,raw)).rejects.toThrow("quota");}
+  finally {fail.mockRestore();}
+  expect(await count()).toBe(n);
+});

@@ -86,7 +86,10 @@ export const SpotifyNowPlaying = ({ userId }: Props) => {
   };
 
   useEffect(() => {
-    loadConnection();
+    void loadConnection();
+    const refresh = () => void loadConnection();
+    window.addEventListener("focus",refresh);
+    return () => window.removeEventListener("focus",refresh);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [userId]);
 
@@ -114,7 +117,11 @@ export const SpotifyNowPlaying = ({ userId }: Props) => {
     setLinking(true);
     try {
       const url = await startSpotifyOAuth(window.location.href);
-      window.location.href = url;
+      if (window.rubix?.isElectron) {
+        window.open(url,"_blank","noopener");
+        toast("Complete Spotify sign-in in your browser and return to RUBIX.");
+        setLinking(false);
+      } else window.location.href = url;
     } catch (e) {
       toast.error("Couldn't start Spotify login", {
         description: e instanceof Error ? e.message : undefined,

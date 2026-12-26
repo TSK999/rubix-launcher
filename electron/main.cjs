@@ -4,9 +4,12 @@ const fs = require("fs");
 const { spawn } = require("child_process");
 // Identity is fixed before any service reads userData. Keep file:// + HashRouter unchanged.
 if (!app.requestSingleInstanceLock()) app.exit(0);
+let mainWindow = null;
+const policy = require("./desktop-policy.cjs");
+const trusted = policy.bind(ipcMain, () => mainWindow);
 const persistence = require("./persistence.cjs");
-require("./console-artwork.cjs")(() => mainWindow);
-require("./console-artwork-local.cjs")(() => mainWindow);
+require("./console-artwork.cjs")(() => mainWindow, trusted);
+require("./console-artwork-local.cjs")(() => mainWindow, trusted);
 persistence.initialize(app);
 const { autoUpdater } = require("electron-updater");
 const log = require("electron-log");
@@ -14,7 +17,7 @@ const ffmpegManager = require("./clipping/ffmpeg-manager.cjs");
 const encoderDetect = require("./clipping/encoder-detect.cjs");
 const replayBuffer = require("./clipping/replay-buffer.cjs");
 const clipExport = require("./clipping/clip-export.cjs");
-require("./minecraft.cjs");
+require("./minecraft.cjs")(trusted);
 
 // Keep desktop capture available for the recorder on Chromium/Electron builds
 // that still honor the legacy chromeMediaSource path. Modern builds use the
@@ -27,13 +30,19 @@ app.commandLine.appendSwitch("disable-backgrounding-occluded-windows");
 // ---------- Auto-updater setup ----------
 log.transports.file.level = "info";
 autoUpdater.logger = log;
-autoUpdater.autoDownload = true;
-autoUpdater.autoInstallOnAppQuit = true;
-// Accept GitHub pre-releases (so tags like v0.0.4 marked "Pre-release" still update)
-autoUpdater.allowPrerelease = true;
+// Only signed distributions with a configured publisher may silently replace the app.
+const automaticUpdates = app.isPackaged && (() => {
+  try {
+    const config = fs.readFileSync(path.join(process.resourcesPath,"app-update.yml"),"utf8");
+    return /^publisherName:\s*(?:-\s*)?["']?[A-Za-z0-9]/m.test(config);
+  } catch { return false; }
+})();
+autoUpdater.autoDownload = automaticUpdates;
+autoUpdater.autoInstallOnAppQuit = automaticUpdates;
+// Test builds are opt-in downloads.
+autoUpdater.allowPrerelease = false;
 autoUpdater.channel = "latest";
 
-let mainWindow = null;
 app.on("second-instance", () => {
   if (!mainWindow || mainWindow.isDestroyed()) return;
   if (mainWindow.isMinimized()) mainWindow.restore();
@@ -114,11 +123,11 @@ autoUpdater.on("update-downloaded", (info) => {
 });
 
 let consoleSessions;
-const consoleNative = require("./console.cjs")(() => mainWindow, () => consoleSessions.openOverlay());
+const consoleNative = require("./console.cjs")(() => mainWindow, () => consoleSessions.openOverlay(), trusted);
 const nativeService = require("./native/index.cjs")();
-consoleSessions = require("./console-sessions.cjs")(() => mainWindow, nativeService);
-require("./player-connect.cjs")(() => mainWindow);
-require("./khinsider.cjs")();
+consoleSessions = require("./console-sessions.cjs")(() => mainWindow, nativeService, trusted);
+require("./player-connect.cjs")(() => mainWindow, trusted);
+require("./khinsider.cjs")(trusted);
 
 function createWindow() {
   // Resolve preload via app path so it works the same inside asar and unpacked.
@@ -146,7 +155,7 @@ function createWindow() {
       preload: preloadPath,
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: false,
+      sandbox: true,
       backgroundThrottling: false,
     },
   });
@@ -156,12 +165,13 @@ function createWindow() {
     log.error(`[preload-error] file=${file} error=${error?.stack || error}`);
   });
 
+  policy.protect(mainWindow, shell);
   mainWindow.loadFile(path.join(__dirname, "..", "dist", "index.html"));
 
   // Kick off an update check shortly after the window is ready (only in packaged builds)
   mainWindow.webContents.once("did-finish-load", () => {
     setTimeout(() => void persistence.backup(app, session, log).catch(error => log.error("Profile backup failed; existing data was not reset", error)), 5000);
-    if (app.isPackaged) {
+    if (automaticUpdates) {
       setTimeout(() => {
         autoUpdater.checkForUpdates().catch((err) => log.warn("Update check failed", err));
       }, 3000);
@@ -170,7 +180,7 @@ function createWindow() {
 }
 
 // Launch a game by path/URI
-ipcMain.handle("launch-game", async (_evt, target) => {
+trusted.handle("launch-game", async (_evt, target) => {
   if (!target || typeof target !== "string") {
     return { ok: false, error: "No launch target provided" };
   }
@@ -178,7 +188,7 @@ ipcMain.handle("launch-game", async (_evt, target) => {
   const trimmed = target.trim();
 
   // URL schemes (steam://, epicgames://, https://, etc.) open via OS handler
-  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed)) {
+  if (policy.gameUrl(trimmed)) {
     try {
       await shell.openExternal(trimmed);
       return { ok: true, method: "url" };
@@ -189,6 +199,7 @@ ipcMain.handle("launch-game", async (_evt, target) => {
 
   // Local executable / file path
   try {
+    if (!policy.executable(trimmed)) return {ok:false,error:"Choose an existing local game executable or supported launcher link."};
     const errorMsg = await shell.openPath(trimmed);
     if (errorMsg) {
       const child = spawn(trimmed, [], { detached: true, stdio: "ignore" });
@@ -204,7 +215,7 @@ ipcMain.handle("launch-game", async (_evt, target) => {
 });
 
 // Native file picker for selecting a game executable
-ipcMain.handle("pick-executable", async () => {
+trusted.handle("pick-executable", async () => {
   const result = await dialog.showOpenDialog({
     title: "Select game executable",
     properties: ["openFile"],
@@ -218,9 +229,10 @@ ipcMain.handle("pick-executable", async () => {
 });
 
 // ---------- Auto-updater IPC ----------
-ipcMain.handle("updater:check", async () => {
-  if (!app.isPackaged) {
-    return { ok: false, error: "Updates only run in packaged builds" };
+trusted.handle("updater:check", async () => {
+  if (!automaticUpdates) {
+    if (app.isPackaged) await shell.openExternal("https://github.com/TSK999/rubix-launcher/releases");
+    return {ok:false,error:"Use GitHub Releases for manual updates on this build."};
   }
   try {
     const result = await autoUpdater.checkForUpdates();
@@ -230,26 +242,27 @@ ipcMain.handle("updater:check", async () => {
   }
 });
 
-ipcMain.handle("updater:install", async () => {
+trusted.handle("updater:install", async () => {
+  if (!automaticUpdates) return {ok:false,error:"Use GitHub Releases on this build."};
   // Quits the app and installs the downloaded update
   setImmediate(() => autoUpdater.quitAndInstall(false, true));
   return { ok: true };
 });
 
-ipcMain.handle("updater:get-version", async () => {
+trusted.handle("updater:get-version", async () => {
   return { version: app.getVersion() };
 });
 
 // Returns release notes only if they correspond to the currently-running version
 // (i.e. the user just relaunched into the new build). Otherwise returns null.
-ipcMain.handle("updater:get-pending-notes", async () => {
+trusted.handle("updater:get-pending-notes", async () => {
   const data = readPendingNotes();
   if (!data) return null;
   if (data.version !== app.getVersion()) return null;
   return data;
 });
 
-ipcMain.handle("updater:clear-pending-notes", async () => {
+trusted.handle("updater:clear-pending-notes", async () => {
   clearPendingNotes();
   return { ok: true };
 });
@@ -283,7 +296,7 @@ function getEpicManifestDirs() {
   return dirs;
 }
 
-ipcMain.handle("epic:scan-installed", async () => {
+trusted.handle("epic:scan-installed", async () => {
   const dirs = getEpicManifestDirs();
   const games = [];
   let scannedDir = null;
@@ -331,7 +344,7 @@ ipcMain.handle("epic:scan-installed", async () => {
   };
 });
 
-ipcMain.handle("epic:launch", async (_evt, payload) => {
+trusted.handle("epic:launch", async (_evt, payload) => {
   if (!payload || typeof payload !== "object") {
     return { ok: false, error: "Invalid launch payload" };
   }
@@ -501,7 +514,7 @@ function readEaManifests() {
   return { games, scannedDir: scannedDirs.join(" | ") || firstScannedDir };
 }
 
-ipcMain.handle("ea:scan-installed", async () => {
+trusted.handle("ea:scan-installed", async () => {
   try {
     const { games: manifestGames, scannedDir } = readEaManifests();
     const regGames = readEaInstalledRegistry();
@@ -526,7 +539,7 @@ ipcMain.handle("ea:scan-installed", async () => {
   }
 });
 
-ipcMain.handle("ea:launch", async (_evt, payload) => {
+trusted.handle("ea:launch", async (_evt, payload) => {
   if (!payload || typeof payload !== "object") {
     return { ok: false, error: "Invalid launch payload" };
   }
@@ -657,7 +670,7 @@ function scanRiotKnownFolders() {
   return games;
 }
 
-ipcMain.handle("riot:scan-installed", async () => {
+trusted.handle("riot:scan-installed", async () => {
   if (process.platform !== "win32") {
     return { ok: false, scannedDir: null, games: [], error: "Riot scanning requires Windows" };
   }
@@ -682,13 +695,16 @@ ipcMain.handle("riot:scan-installed", async () => {
   }
 });
 
-ipcMain.handle("riot:launch", async (_evt, payload) => {
+trusted.handle("riot:launch", async (_evt, payload) => {
   if (!payload || typeof payload !== "object") {
     return { ok: false, error: "Invalid launch payload" };
   }
   const productId = payload.productId;
   const patchline = payload.patchline || "live";
-  const clientPath = payload.clientPath || readRiotClientPath();
+  const installedClient = readRiotClientPath();
+  const clientPath = installedClient || payload.clientPath;
+  if (!policy.executable(clientPath) || path.basename(clientPath).toLowerCase() !== "riotclientservices.exe") return {ok:false,error:"Invalid Riot Client."};
+  if (!installedClient && (await dialog.showMessageBox(mainWindow,{message:"Use this Riot client?",detail:clientPath,buttons:["Cancel","Launch"],cancelId:0,defaultId:0})).response !== 1) return {ok:false,error:"Launch cancelled"};
   if (!productId) return { ok: false, error: "Missing Riot product ID" };
   if (!clientPath || !fs.existsSync(clientPath)) return { ok: false, error: "Riot Client not found" };
 
@@ -698,8 +714,7 @@ ipcMain.handle("riot:launch", async (_evt, payload) => {
       stdio: "ignore",
       windowsHide: true,
     });
-    child.unref();
-    return { ok: true };
+    return await policy.spawnResult(child);
   } catch (err) {
     return { ok: false, error: String(err?.message || err) };
   }
@@ -748,7 +763,7 @@ function isLikelyXboxGame(pkg) {
   return true;
 }
 
-ipcMain.handle("xbox:scan-installed", async () => {
+trusted.handle("xbox:scan-installed", async () => {
   if (process.platform !== "win32") {
     return { ok: false, scannedDir: null, games: [], error: "Xbox scanning requires Windows" };
   }
@@ -837,7 +852,7 @@ $out | ConvertTo-Json -Depth 4 -Compress
   }
 });
 
-ipcMain.handle("xbox:launch", async (_evt, payload) => {
+trusted.handle("xbox:launch", async (_evt, payload) => {
   if (!payload || typeof payload !== "object") {
     return { ok: false, error: "Invalid launch payload" };
   }
@@ -851,8 +866,7 @@ ipcMain.handle("xbox:launch", async (_evt, payload) => {
       stdio: "ignore",
       windowsHide: true,
     });
-    child.unref();
-    return { ok: true };
+    return await policy.spawnResult(child);
   } catch (err) {
     return { ok: false, error: String(err?.message || err) };
   }
@@ -891,7 +905,7 @@ async function captureActiveScreen() {
   }
 }
 
-ipcMain.handle("screenshots:capture", async () => {
+trusted.handle("screenshots:capture", async () => {
   const shot = await captureActiveScreen();
   if (!shot) return { ok: false, error: "Capture failed" };
   return { ok: true, ...shot };
@@ -945,7 +959,7 @@ function chooseClipSource(sources) {
   );
 }
 
-ipcMain.handle("clips:list-displays", async () => {
+trusted.handle("clips:list-displays", async () => {
   try {
     const cursor = screen.getCursorScreenPoint();
     const primaryId = String(screen.getPrimaryDisplay().id);
@@ -964,7 +978,7 @@ ipcMain.handle("clips:list-displays", async () => {
   }
 });
 
-ipcMain.handle("clips:list-audio-devices", async () => {
+trusted.handle("clips:list-audio-devices", async () => {
   if (process.platform !== "win32") return { ok: true, devices: [] };
   try {
     const r = await ffmpegManager.runFfmpeg([
@@ -991,12 +1005,12 @@ ipcMain.handle("clips:list-audio-devices", async () => {
   }
 });
 
-ipcMain.handle("clips:set-preferred-display", async (_evt, id) => {
+trusted.handle("clips:set-preferred-display", async (_evt, id) => {
   preferredDisplayId = id ? String(id) : null;
   return { ok: true };
 });
 
-ipcMain.handle("clips:set-target", async (_evt, target) => {
+trusted.handle("clips:set-target", async (_evt, target) => {
   activeClipTarget = target && typeof target === "object"
     ? {
         title: String(target.title || ""),
@@ -1006,7 +1020,7 @@ ipcMain.handle("clips:set-target", async (_evt, target) => {
   return { ok: true };
 });
 
-ipcMain.handle("clips:get-source", async () => {
+trusted.handle("clips:get-source", async () => {
   try {
     const sources = await desktopCapturer.getSources({
       types: ["screen", "window"],
@@ -1032,7 +1046,7 @@ replayBuffer.subscribe((snap) => {
   }
 });
 
-ipcMain.handle("clips:ffmpeg-probe", async () => {
+trusted.handle("clips:ffmpeg-probe", async () => {
   const [ff, enc] = await Promise.all([
     ffmpegManager.probe(),
     encoderDetect.detectBestEncoder().catch((err) => ({
@@ -1044,7 +1058,7 @@ ipcMain.handle("clips:ffmpeg-probe", async () => {
   return { ok: true, ffmpeg: ff, encoders: enc };
 });
 
-ipcMain.handle("clips:ffmpeg-start", async (_evt, options) => {
+trusted.handle("clips:ffmpeg-start", async (_evt, options) => {
   try {
     const merged = {
       ...(options || {}),
@@ -1056,31 +1070,31 @@ ipcMain.handle("clips:ffmpeg-start", async (_evt, options) => {
   }
 });
 
-ipcMain.handle("clips:ffmpeg-stop", async () => {
+trusted.handle("clips:ffmpeg-stop", async () => {
   try { return await replayBuffer.stop(); }
   catch (err) { return { ok: false, error: String(err?.message || err) }; }
 });
 
-ipcMain.handle("clips:ffmpeg-status", async () => replayBuffer.getStatus());
+trusted.handle("clips:ffmpeg-status", async () => replayBuffer.getStatus());
 
-ipcMain.handle("clips:ffmpeg-save", async (_evt, options) => {
+trusted.handle("clips:ffmpeg-save", async (_evt, options) => {
   try {
-    const result = await replayBuffer.saveClip(options || {});
-    const buffer = await clipExport.readClipBuffer(result.path);
+    const result = await replayBuffer.saveClip({ seconds: options?.seconds });
+    const buffer = await clipExport.readClipBuffer(result.path).finally(() => clipExport.deleteClip(result.path));
     return {
       ok: true,
       buffer,
       mimeType: result.mimeType,
       durationSeconds: result.durationSeconds,
-      path: result.path,
+      path: "",
     };
   } catch (err) {
     return { ok: false, error: String(err?.message || err) };
   }
 });
 
-ipcMain.handle("clips:ffmpeg-discard", async (_evt, p) => {
-  if (typeof p === "string") await clipExport.deleteClip(p);
+trusted.handle("clips:ffmpeg-discard", async (_evt, p) => {
+  // Exports are disposed in main. Older clients may still send this acknowledgement.
   return { ok: true };
 });
 
@@ -1135,15 +1149,15 @@ function registerShortcuts(map) {
   return results;
 }
 
-ipcMain.handle("hotkeys:set", (_evt, map) => {
+trusted.handle("hotkeys:set", (_evt, map) => {
   const results = registerShortcuts(map);
   return { ok: true, active: activeHotkeys, results };
 });
 
-ipcMain.handle("hotkeys:get", () => ({ ok: true, active: activeHotkeys }));
+trusted.handle("hotkeys:get", () => ({ ok: true, active: activeHotkeys }));
 
 // ---------- Mods (CKAN-style installer) ----------
-const AdmZip = require("adm-zip");
+
 const https = require("https");
 const http = require("http");
 
@@ -1154,23 +1168,26 @@ function modsDir() {
 }
 function configPath() { return path.join(modsDir(), "config.json"); }
 function manifestPath(gameKey) {
+  if (!/^[\w.-]{1,150}$/.test(gameKey)) throw Error("Invalid game key");
   return path.join(modsDir(), `installed-${gameKey}.json`);
 }
 function readJson(file, fallback) {
-  try { return JSON.parse(fs.readFileSync(file, "utf8")); } catch { return fallback; }
+  try { return JSON.parse(fs.readFileSync(file, "utf8")); } catch (error) { if (error.code === "ENOENT") return fallback; throw error; }
 }
 function writeJson(file, data) {
-  fs.writeFileSync(file, JSON.stringify(data, null, 2));
+  mods.atomicJson(file, data);
 }
 
 function downloadFollow(url, dest, maxRedirects = 6) {
   return new Promise((resolve, reject) => {
     const go = (u, left) => {
-      const lib = u.startsWith("https") ? https : http;
+      if (typeof u !== "string" || !/^https:\/\//i.test(u)) return reject(Error("HTTPS download required"));
+      const lib = https;
       const req = lib.get(u, { headers: { "User-Agent": "RUBIX-ModManager" } }, (res) => {
         if ([301, 302, 303, 307, 308].includes(res.statusCode) && res.headers.location) {
           if (left <= 0) return reject(new Error("Too many redirects"));
-          const next = new URL(res.headers.location, u).toString();
+          let next;
+          try { next = new URL(res.headers.location,u).href; } catch { res.resume(); return reject(Error("Invalid redirect")); }
           res.resume();
           return go(next, left - 1);
         }
@@ -1179,44 +1196,22 @@ function downloadFollow(url, dest, maxRedirects = 6) {
           return reject(new Error(`Download failed: HTTP ${res.statusCode}`));
         }
         const out = fs.createWriteStream(dest);
+        let bytes = 0;
+        res.on("data", chunk => { if ((bytes += chunk.length) > 512*1024**2) res.destroy(Error("Archive too large")); });
+        res.on("error", err => out.destroy(err));
         res.pipe(out);
         out.on("finish", () => out.close(() => resolve()));
         out.on("error", reject);
       });
+      req.setTimeout(30000, () => req.destroy(Error("Download timed out")));
       req.on("error", reject);
     };
     go(url, maxRedirects);
   });
 }
 
-// Detect strip prefix inside the zip. `hint` overrides auto-detection:
-//   "GameData" — require/strip a GameData/ top-level folder (KSP)
-//   ""         — extract zip as-is
-//   undefined  — auto: strip GameData/ if present, else as-is
-function detectZipRoot(zip, hint) {
-  if (hint === "") return "";
-  const entries = zip.getEntries();
-  const topLevel = new Set();
-  for (const e of entries) {
-    const p = e.entryName.replace(/\\/g, "/").replace(/^\/+/, "");
-    if (!p) continue;
-    topLevel.add(p.split("/")[0]);
-  }
-  if (hint && topLevel.has(hint)) return `${hint}/`;
-  if (!hint && topLevel.has("GameData")) return "GameData/";
-  return "";
-}
-
-function safeJoin(base, rel) {
-  const target = path.resolve(base, rel);
-  const baseResolved = path.resolve(base) + path.sep;
-  if (!target.startsWith(baseResolved) && target !== path.resolve(base)) {
-    throw new Error(`Unsafe path in zip: ${rel}`);
-  }
-  return target;
-}
-
-ipcMain.handle("mods:pick-folder", async (_evt, { gameKey, title, mode }) => {
+const mods = require("./mod-store.cjs");
+trusted.handle("mods:pick-folder", async (_evt, { gameKey, title, mode }) => {
   if (!mainWindow) return { ok: false, error: "No window" };
   const result = await dialog.showOpenDialog(mainWindow, {
     title: title || `Select ${gameKey} folder`,
@@ -1238,126 +1233,30 @@ ipcMain.handle("mods:pick-folder", async (_evt, { gameKey, title, mode }) => {
   return { ok: true, gameDataDir };
 });
 
-ipcMain.handle("mods:get-folder", async (_evt, { gameKey }) => {
+trusted.handle("mods:get-folder", async (_evt, { gameKey }) => {
   const cfg = readJson(configPath(), {});
   return { ok: true, gameDataDir: cfg[gameKey]?.gameDataDir || null };
 });
 
-ipcMain.handle("mods:list-installed", async (_evt, { gameKey }) => {
+trusted.handle("mods:list-installed", async (_evt, { gameKey }) => {
   return { ok: true, installed: readJson(manifestPath(gameKey), {}) };
 });
 
-ipcMain.handle("mods:install", async (_evt, payload) => {
+async function changeMod(payload, remove) {
   try {
-    const {
-      gameKey,
-      modId,
-      modName,
-      version,
-      versionId,
-      downloadUrl,
-      stripHint,      // "GameData" | "" | undefined (auto)
-      installSubdir,  // optional subdir relative to picked folder
-    } = payload || {};
-    if (!gameKey || !modId || !downloadUrl) {
-      return { ok: false, error: "Missing parameters" };
-    }
-    const cfg = readJson(configPath(), {});
-    const baseDir = cfg[gameKey]?.gameDataDir;
-    if (!baseDir || !fs.existsSync(baseDir)) {
-      return { ok: false, error: "Install folder not set. Choose it first." };
-    }
-    const targetDir = installSubdir ? path.join(baseDir, installSubdir) : baseDir;
-    fs.mkdirSync(targetDir, { recursive: true });
-
-    // If already installed, uninstall the previous version first
-    const manifest = readJson(manifestPath(gameKey), {});
-    if (manifest[modId]?.files?.length) {
-      const prevBase = manifest[modId].installSubdir
-        ? path.join(baseDir, manifest[modId].installSubdir)
-        : baseDir;
-      for (const rel of manifest[modId].files) {
-        try { fs.rmSync(path.join(prevBase, rel), { force: true }); } catch {}
-      }
-    }
-
-    const safeId = String(modId).replace(/[^a-z0-9]/gi, "_");
-    const tmp = path.join(app.getPath("temp"), `rubix-mod-${safeId}-${Date.now()}.zip`);
-    await downloadFollow(downloadUrl, tmp);
-
-    const zip = new AdmZip(tmp);
-    const strip = detectZipRoot(zip, stripHint);
-    const written = [];
-    for (const entry of zip.getEntries()) {
-      const norm = entry.entryName.replace(/\\/g, "/").replace(/^\/+/, "");
-      if (!norm) continue;
-      if (strip && !norm.startsWith(strip)) continue;
-      const rel = strip ? norm.slice(strip.length) : norm;
-      if (!rel || rel.endsWith("/")) {
-        if (rel) fs.mkdirSync(safeJoin(targetDir, rel), { recursive: true });
-        continue;
-      }
-      const dest = safeJoin(targetDir, rel);
-      fs.mkdirSync(path.dirname(dest), { recursive: true });
-      fs.writeFileSync(dest, entry.getData());
-      written.push(rel);
-    }
-    try { fs.unlinkSync(tmp); } catch {}
-
-    manifest[modId] = {
-      modId,
-      modName,
-      version,
-      versionId,
-      installSubdir: installSubdir || "",
-      installedAt: new Date().toISOString(),
-      files: written,
-    };
-    writeJson(manifestPath(gameKey), manifest);
-    return { ok: true, files: written.length };
-  } catch (err) {
-    log.warn("mod install failed", err);
-    return { ok: false, error: err?.message || String(err) };
+    const { gameKey, modId } = payload || {};
+    const root = readJson(configPath(), {})[gameKey]?.gameDataDir;
+    if (!root || !fs.existsSync(root) || !modId) throw Error("Select the installation folder first.");
+    return await mods.change(root, manifestPath(gameKey), payload, remove, downloadFollow);
+  } catch (error) {
+    log.warn("Mod change failed", error.message);
+    return {ok:false,error:error.message};
   }
-});
+}
+trusted.handle("mods:install", (_e, payload) => changeMod(payload, false));
+trusted.handle("mods:uninstall", (_e, payload) => changeMod(payload, true));
 
-ipcMain.handle("mods:uninstall", async (_evt, { gameKey, modId }) => {
-  try {
-    const cfg = readJson(configPath(), {});
-    const baseDir = cfg[gameKey]?.gameDataDir;
-    if (!baseDir) return { ok: false, error: "Install folder not set" };
-    const manifest = readJson(manifestPath(gameKey), {});
-    const entry = manifest[modId];
-    if (!entry) return { ok: true, removed: 0 };
-    const targetDir = entry.installSubdir
-      ? path.join(baseDir, entry.installSubdir)
-      : baseDir;
-
-    const dirs = new Set();
-    let removed = 0;
-    for (const rel of entry.files || []) {
-      const full = path.join(targetDir, rel);
-      try { fs.rmSync(full, { force: true }); removed++; } catch {}
-      let d = path.dirname(full);
-      const root = path.resolve(targetDir);
-      while (d.startsWith(root) && d !== root) { dirs.add(d); d = path.dirname(d); }
-      if (entry.installSubdir) dirs.add(root);
-    }
-    // Prune now-empty dirs (deepest first)
-    const sorted = [...dirs].sort((a, b) => b.length - a.length);
-    for (const d of sorted) {
-      try { if (fs.readdirSync(d).length === 0) fs.rmdirSync(d); } catch {}
-    }
-    delete manifest[modId];
-    writeJson(manifestPath(gameKey), manifest);
-    return { ok: true, removed };
-  } catch (err) {
-    log.warn("mod uninstall failed", err);
-    return { ok: false, error: err?.message || String(err) };
-  }
-});
-
-ipcMain.handle("mods:open-folder", async (_evt, { gameKey }) => {
+trusted.handle("mods:open-folder", async (_evt, { gameKey }) => {
   const cfg = readJson(configPath(), {});
   const dir = cfg[gameKey]?.gameDataDir;
   if (!dir) return { ok: false, error: "Not set" };
@@ -1405,7 +1304,7 @@ function validateGameDir(dir, signatureFiles) {
   }
 }
 
-ipcMain.handle("mods:validate-path", async (_evt, payload) => {
+trusted.handle("mods:validate-path", async (_evt, payload) => {
   const { path: p, signatureFiles } = payload || {};
   return validateGameDir(p, signatureFiles);
 });
@@ -1469,7 +1368,7 @@ function findSteamGameInstallDir(appId) {
   return null;
 }
 
-ipcMain.handle("mods:auto-detect", async (_evt, adapter) => {
+trusted.handle("mods:auto-detect", async (_evt, adapter) => {
   try {
     const sigs = Array.isArray(adapter?.signatureFiles) ? adapter.signatureFiles : [];
     const candidates = [];
@@ -1506,18 +1405,23 @@ ipcMain.handle("mods:auto-detect", async (_evt, adapter) => {
   }
 });
 
-ipcMain.handle("mods:set-folder", async (_evt, { gameKey, path: p }) => {
+trusted.handle("mods:set-folder", async (_evt, { gameKey, path: p }) => {
   if (!gameKey || !p || typeof p !== "string") {
     return { ok: false, error: "gameKey and path are required" };
   }
   if (!fs.existsSync(p)) return { ok: false, error: "Folder does not exist" };
   const cfg = readJson(configPath(), {});
+  if (!path.isAbsolute(p) || !fs.statSync(p).isDirectory() || path.parse(p).root === path.resolve(p)) return {ok:false,error:"Select a game folder."};
+  if (cfg[gameKey]?.gameDataDir !== p) {
+    const choice = await dialog.showMessageBox(mainWindow, {type:"question",buttons:["Cancel","Allow"],cancelId:0,defaultId:0,message:"Allow mods in this game directory?",detail:p});
+    if (choice.response !== 1) return {ok:false,error:"Folder not approved"};
+  }
   cfg[gameKey] = { gameDataDir: p };
   writeJson(configPath(), cfg);
   return { ok: true, gameDataDir: p };
 });
 
-ipcMain.handle("mods:list-configured", async () => {
+trusted.handle("mods:list-configured", async () => {
   const cfg = readJson(configPath(), {});
   const out = {};
   for (const [k, v] of Object.entries(cfg)) {
@@ -1526,7 +1430,7 @@ ipcMain.handle("mods:list-configured", async () => {
   return { ok: true, configured: out };
 });
 
-ipcMain.handle("mods:remove-folder", async (_evt, { gameKey }) => {
+trusted.handle("mods:remove-folder", async (_evt, { gameKey }) => {
   const cfg = readJson(configPath(), {});
   if (cfg[gameKey]) {
     delete cfg[gameKey];
@@ -1540,11 +1444,11 @@ app.whenReady().then(() => {
     const isMediaPermission = (permission) => {
       return ["media", "display-capture"].includes(permission);
     };
-    session.defaultSession.setPermissionRequestHandler((_webContents, permission, callback) => {
-      callback(isMediaPermission(permission));
+    session.defaultSession.setPermissionRequestHandler((wc, permission, callback, details) => {
+      callback(isMediaPermission(permission) && trusted.media(wc, details));
     });
-    session.defaultSession.setPermissionCheckHandler((_webContents, permission) => {
-      return isMediaPermission(permission);
+    session.defaultSession.setPermissionCheckHandler((wc, permission, origin, details) => {
+      return isMediaPermission(permission) && trusted.media(wc, details) && ["file://", "null", ""].includes(origin);
     });
   } catch (err) {
     log.warn("capture permission handler unavailable", err);
@@ -1555,7 +1459,8 @@ app.whenReady().then(() => {
   // getUserMedia chromeMediaSource path that the clip buffer used to rely on).
   try {
     session.defaultSession.setDisplayMediaRequestHandler(
-      async (_request, callback) => {
+      async (request, callback) => {
+        if (!trusted.frame(request.frame)) return callback({});
         try {
           const sources = await desktopCapturer.getSources({
             types: ["screen", "window"],
@@ -1579,6 +1484,14 @@ app.whenReady().then(() => {
   registerShortcuts(DEFAULT_HOTKEYS);
 });
 
+let shuttingDown = false;
+app.on("before-quit", event => {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  if (replayBuffer.getStatus().state === 'idle') return;
+  event.preventDefault();
+  replayBuffer.stop().finally(() => app.quit());
+});
 app.on("will-quit", () => {
   nativeService.stop();
   globalShortcut.unregisterAll();

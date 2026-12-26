@@ -76,6 +76,11 @@ contextBridge.exposeInMainWorld("rubix", {
     },
   },
   console: {
+    onLiveGames: cb => {
+      const listener = (_, ids) => cb(ids);
+      ipcRenderer.on("console:live-games",listener);
+      return () => ipcRenderer.removeListener("console:live-games",listener);
+    },
     playerLocalConnect: (userId) => ipcRenderer.invoke("console:player-local-connect", userId),
     playerLocalSend: (command) => ipcRenderer.invoke("console:player-local-send", command),
     playerLocalDisconnect: () => ipcRenderer.invoke("console:player-local-disconnect"),

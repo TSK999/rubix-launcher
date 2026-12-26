@@ -106,7 +106,7 @@ export const ClipActionsMenu = ({
       try {
         await updateSharedClip(current.id, { title: renameValue || "Untitled clip" });
         setCurrent({ ...current, title: renameValue || "Untitled clip" });
-      } catch {}
+      } catch { /* optional operation unavailable */ }
     }
     setRenameOpen(false);
   };

@@ -84,3 +84,10 @@ it('blocks a duplicate that appeared after the previous UI scan', async () => {
   h.refetch.mockResolvedValue({data:{ok:true,sessions:[{id:'g',running:true}],freeMem:8*1024**3}});
   mount(); await act(async()=>h.ctx.launch(game)); expect(h.launch).not.toHaveBeenCalled();
 });
+
+it("never launches from a failed refetch containing stale success data",async()=>{
+  window.rubix={console:{sessions:vi.fn()}} as unknown as typeof window.rubix;
+  h.refetch.mockResolvedValue({isError:true,data:h.scan});mount();
+  await act(async()=>h.ctx.launch(game));
+  expect(h.launch).not.toHaveBeenCalled();
+});

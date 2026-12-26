@@ -20,13 +20,23 @@ module.exports = function createWindowsService() {
     const hash = crypto.createHash('sha256').update(source).digest('hex').slice(0, 12);
     const dir = path.join(app.getPath('userData'), 'native');
     const exe = path.join(dir, `rubix-native-${hash}.exe`);
-    if (fs.existsSync(exe)) return exe;
+    const expected = '16bc9dfc792611837b4f9a96b2a8b8fef8dce190b42deeae0a3da09a5158b45b';
+    const verified = file => fs.existsSync(file) && !fs.lstatSync(file).isSymbolicLink() &&
+      crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex') === expected;
+    if (hash === '408ff7176928' && verified(exe)) return exe;
     fs.mkdirSync(dir, { recursive: true });
     for (const old of fs.readdirSync(dir)) if (/^rubix-native-.*\.exe$/.test(old)) try { fs.unlinkSync(path.join(dir, old)); } catch {}
     const bundled = path.join(__dirname, 'bin', 'rubix-native.exe');
     let bundledHash = '';
     try { bundledHash = fs.readFileSync(path.join(__dirname, 'bin', 'rubix-native.sha'), 'utf8').trim(); } catch {}
-    if (bundledHash === hash && fs.existsSync(bundled)) { fs.writeFileSync(exe, fs.readFileSync(bundled)); return exe; }
+    if (bundledHash === hash) {
+      if (!verified(bundled)) throw Error('Native service integrity check failed');
+      const temp = exe + '.' + crypto.randomUUID();
+      fs.copyFileSync(bundled, temp, fs.constants.COPYFILE_EXCL);
+      fs.renameSync(temp,exe);
+      return exe;
+    }
+    if (app.isPackaged) throw Error('Native helper needs rebuilding');
     // No matching prebuilt helper: build it with the C# compiler that ships with Windows PowerShell.
     const cs = path.join(dir, 'RubixNative.cs');
     fs.writeFileSync(cs, source);

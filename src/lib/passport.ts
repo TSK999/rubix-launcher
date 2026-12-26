@@ -89,26 +89,6 @@ export const fetchPlaytime = async (userId: string): Promise<GamePlaytime[]> => 
   return (data ?? []) as GamePlaytime[];
 };
 
-const SESSION_KEY = "rubix:passport-session";
-type LocalSession = {
-  gameKey: string;
-  startedAt: number;
-  lastFlushAt: number;
-} | null;
-
-const readSession = (): LocalSession => {
-  try {
-    return JSON.parse(localStorage.getItem(SESSION_KEY) || "null");
-  } catch {
-    return null;
-  }
-};
-
-const writeSession = (s: LocalSession) => {
-  if (s) localStorage.setItem(SESSION_KEY, JSON.stringify(s));
-  else localStorage.removeItem(SESSION_KEY);
-};
-
 export const PLAYTIME_UPDATED_EVENT = "rubix:playtime-updated";
 const emitPlaytimeUpdated = () => {
   try {
@@ -292,125 +272,119 @@ export const evaluateStamps = async (ctx: EvalContext) => {
 };
 
 
-const accumulatePlaytime = async (
-  userId: string,
-  gameKey: string,
-  seconds: number,
-  sessionSeconds: number,
-) => {
-  if (seconds <= 0) return;
-  const { data: existing } = await supabase
-    .from("user_game_playtime")
-    .select("id, total_seconds, longest_session_seconds")
-    .eq("user_id", userId)
-    .eq("game_key", gameKey)
-    .maybeSingle();
-  if (existing) {
-    await supabase
-      .from("user_game_playtime")
-      .update({
-        total_seconds: (existing.total_seconds ?? 0) + seconds,
-        longest_session_seconds: Math.max(
-          existing.longest_session_seconds ?? 0,
-          sessionSeconds,
-        ),
-      })
-      .eq("id", existing.id);
-    emitPlaytimeUpdated();
+// A clock only runs between consecutive observations of this game on this device.
+// Keep pending deltas per account so logout, network failure and retries do not lose time.
+type Delta = { id: string; game: string; title: string; seconds: number; longest: number; starts: number };
+type Session = { user: string; game: string; title: string; last: number; total: number; seen: boolean };
+let active: Session | undefined;
+let unsubscribe: (()=>void) | undefined;
+let heartbeat: ReturnType<typeof setInterval> | undefined;
+let owner: string | undefined;
+const queues = new Map<string,Delta[]>();
+const draining = new Set<string>();
+const key = (uid:string) => "rubix:time:v2:"+uid;
+function queue(uid:string) {
+  if (!queues.has(uid)) {
+    const saved = JSON.parse(localStorage.getItem(key(uid)) || "[]");
+    if (!Array.isArray(saved)) throw Error("Invalid playtime queue");
+    queues.set(uid,saved);
   }
-  await evaluateStamps({ userId, gameKey });
-};
-
-/** Flush elapsed time since the last flush of the current session. */
-export const flushCurrentSession = async (userId: string) => {
-  const s = readSession();
-  if (!s) return;
-  const now = Date.now();
-  const delta = Math.min(
-    Math.max(0, Math.floor((now - s.lastFlushAt) / 1000)),
-    6 * 3600,
-  );
-  const sessionTotal = Math.min(
-    Math.max(0, Math.floor((now - s.startedAt) / 1000)),
-    12 * 3600,
-  );
-  if (delta < 30) return;
-  await accumulatePlaytime(userId, s.gameKey, delta, sessionTotal);
-  writeSession({ ...s, lastFlushAt: now });
-};
-
-/** Explicitly end the current session, flushing remaining time. */
-export const endCurrentSession = async (userId: string) => {
-  const s = readSession();
-  if (!s) return;
-  await flushCurrentSession(userId);
-  writeSession(null);
-};
-
-let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
-let heartbeatUserId: string | null = null;
-
-/** Start a heartbeat that flushes the active session every minute. */
-export const startPlaytimeHeartbeat = (userId: string) => {
-  heartbeatUserId = userId;
-  if (heartbeatTimer) return;
-  heartbeatTimer = setInterval(() => {
-    if (heartbeatUserId) void flushCurrentSession(heartbeatUserId);
-  }, 60_000);
-  const onUnload = () => {
-    if (heartbeatUserId) void flushCurrentSession(heartbeatUserId);
-  };
-  window.addEventListener("beforeunload", onUnload);
-  window.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "hidden" && heartbeatUserId) {
-      void flushCurrentSession(heartbeatUserId);
+  return queues.get(uid)!;
+}
+function persist(uid:string) {
+  try { localStorage.setItem(key(uid), JSON.stringify(queue(uid))); }
+  catch { console.warn("Pending playtime is in memory only"); }
+}
+function enqueue(s:Session, seconds:number, starts=0) {
+  const list=queue(s.user);
+  const tail=list[list.length-1];
+  if (!starts && list.length > 1 && tail.game===s.game && !tail.starts) {
+    tail.seconds+=seconds;
+    tail.longest=Math.max(tail.longest,s.total);
+  } else list.push({id:crypto.randomUUID(), game:s.game,title:s.title,seconds,longest:s.total,starts});
+  persist(s.user);
+}
+// Older backends lack the idempotent RPC. Compare-and-swap there until migration.
+async function applyDelta(uid:string,d:Delta) {
+  const {error}=await supabase.rpc("apply_game_delta", {event_id:d.id, game:d.game, title:d.title, seconds:d.seconds, longest:d.longest, starts:d.starts});
+  if (!error) return true;
+  if (error.code!=="PGRST202" || owner!==uid) return false;
+  const table=()=>supabase.from("user_game_playtime");
+  const {data:row,error:readError}=await table().select("id,total_seconds,launch_count,longest_session_seconds").eq("user_id",uid).eq("game_key",d.game).maybeSingle();
+  if (readError || owner!==uid) return false;
+  const values={total_seconds:(row?.total_seconds??0)+d.seconds, launch_count:(row?.launch_count??0)+d.starts,
+    longest_session_seconds:Math.max(row?.longest_session_seconds??0,d.longest),
+    ...(d.starts?{title_snapshot:d.title,last_launched_at:new Date().toISOString()}:{})};
+  const query=row ? table().update(values).eq("id",row.id).eq("total_seconds",row.total_seconds).eq("launch_count",row.launch_count)
+    : table().insert({...values,user_id:uid,game_key:d.game});
+  const result=await query.select("id").maybeSingle();
+  return !result.error && !!result.data;
+}
+export async function flushCurrentSession(uid:string) {
+  if (owner!==uid || draining.has(uid)) return;
+  draining.add(uid);
+  try {
+    const list=queue(uid);
+    while (list.length && owner===uid) {
+      const d=list[0];
+      if (!await applyDelta(uid,d)) return;
+      list.shift(); persist(uid);
+      if (owner===uid) {
+        emitPlaytimeUpdated();
+        void evaluateStamps({userId:uid,gameKey:d.game}).catch(()=>{ /* retry on next sync */ });
+      }
     }
-  });
-};
-
-export const recordGameLaunch = async (userId: string, g: Game) => {
-  // Flush any prior session before starting a new one
-  await flushCurrentSession(userId);
-  const prior = readSession();
-  if (prior && prior.gameKey !== g.id) {
-    writeSession(null);
+  } catch { console.warn("Playtime sync postponed"); }
+  finally { draining.delete(uid); }
+}
+export function observeGames(ids:string[], now=Date.now()) {
+  const s=active;
+  if (!s || s.user!==owner) return;
+  if (!ids.includes(s.game)) {
+    if (s.seen || now-s.last>180000) void endCurrentSession(s.user);
+    return;
   }
-
-  const now = Date.now();
-  writeSession({ gameKey: g.id, startedAt: now, lastFlushAt: now });
-
-  const { data: existing } = await supabase
-    .from("user_game_playtime")
-    .select("id, launch_count")
-    .eq("user_id", userId)
-    .eq("game_key", g.id)
-    .maybeSingle();
-
-  if (existing) {
-    await supabase
-      .from("user_game_playtime")
-      .update({
-        launch_count: (existing.launch_count ?? 0) + 1,
-        last_launched_at: new Date().toISOString(),
-        title_snapshot: g.title,
-      })
-      .eq("id", existing.id);
-  } else {
-    await supabase.from("user_game_playtime").insert({
-      user_id: userId,
-      game_key: g.id,
-      title_snapshot: g.title,
-      launch_count: 1,
-    });
+  if (s.seen) {
+    const seconds=Math.floor((now-s.last)/1000);
+    if (seconds>0 && seconds<=30) {
+      s.total+=seconds; enqueue(s,seconds); s.last+=seconds*1000;
+      return;
+    }
   }
-
-  emitPlaytimeUpdated();
-  startPlaytimeHeartbeat(userId);
-  void evaluateStamps({ userId, gameKey: g.id });
-};
-
-export const sweepStampsOnLogin = async (userId: string) => {
+  s.seen=true; s.last=now;
+}
+export async function endCurrentSession(uid:string) {
+  if (active?.user===uid) active=undefined;
+  await flushCurrentSession(uid);
+}
+function teardown() {
+  unsubscribe?.(); unsubscribe=undefined;
+  clearInterval(heartbeat); heartbeat=undefined;
+  active=undefined; owner=undefined;
+}
+export function startPlaytimeHeartbeat(uid:string) {
+  if (owner===uid) return;
+  teardown(); owner=uid;
+  unsubscribe=window.rubix?.console?.onLiveGames?.(ids=>observeGames(ids));
+  heartbeat=setInterval(()=>void flushCurrentSession(uid),60000);
+}
+export async function recordGameLaunch(uid:string,g:Game) {
+  const {data}=await supabase.auth.getSession();
+  if(data.session?.user.id!==uid) return;
+  startPlaytimeHeartbeat(uid);
+  active={user:uid,game:g.id,title:g.title,seen:false,last:Date.now(),total:0};
+  enqueue(active,0,1);
+  await flushCurrentSession(uid);
+}
+export function playtimeAccount(uid?:string) {
+  if(owner!==uid) teardown();
+  if(uid && localStorage.getItem(key(uid))) {
+    startPlaytimeHeartbeat(uid);
+    void flushCurrentSession(uid);
+  }
+}
+export const sweepStampsOnLogin = async (userId:string) => {
   startPlaytimeHeartbeat(userId);
   void flushCurrentSession(userId);
-  void evaluateStamps({ userId });
+  void evaluateStamps({userId});
 };

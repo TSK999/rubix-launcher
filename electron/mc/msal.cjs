@@ -134,7 +134,7 @@ async function fetchProfile(mcAccessToken) {
 }
 
 // Full: MS access + refresh → XBL → XSTS → MC token → profile
-async function finishSignIn(msAccess, msRefresh, msExpiresIn) {
+async function finishSignIn(msAccess, msRefresh, msExpiresIn, active = () => true) {
   const xbl = await xboxLiveAuth(msAccess);
   const xblToken = xbl.Token;
   const userHash = xbl.DisplayClaims.xui[0].uhs;
@@ -150,12 +150,15 @@ async function finishSignIn(msAccess, msRefresh, msExpiresIn) {
     msExpiresAt: Date.now() + (msExpiresIn * 1000),
     savedAt: Date.now(),
   };
+  if (!active()) throw Error("Sign-in cancelled");
   saveAccount(account);
   return account;
 }
 
 // ---------- Persistence (Electron safeStorage) ----------
+let volatileAccount = null;
 function saveAccount(account) {
+  volatileAccount = account;
   ensureDir(ROOT());
   const json = JSON.stringify(account);
   try {
@@ -165,16 +168,19 @@ function saveAccount(account) {
       return;
     }
   } catch { /* fall through */ }
-  // Plaintext fallback — mark file so we know on load.
-  fs.writeFileSync(ACCOUNT_FILE(), "PLAIN:" + json, "utf-8");
+  // Session-only when secure storage is unavailable.
+  try { fs.unlinkSync(ACCOUNT_FILE()); } catch { /* no saved credential */ }
 }
 
 function loadAccount() {
+  if (volatileAccount) return volatileAccount;
   try {
     if (!fs.existsSync(ACCOUNT_FILE())) return null;
     const buf = fs.readFileSync(ACCOUNT_FILE());
     if (buf.slice(0, 6).toString("utf-8") === "PLAIN:") {
-      return JSON.parse(buf.slice(6).toString("utf-8"));
+      const legacy = JSON.parse(buf.slice(6).toString("utf-8"));
+      saveAccount(legacy);
+      return legacy;
     }
     if (safeStorage.isEncryptionAvailable()) {
       return JSON.parse(safeStorage.decryptString(buf));
@@ -186,6 +192,7 @@ function loadAccount() {
 }
 
 function clearAccount() {
+  volatileAccount = null;
   try { fs.unlinkSync(ACCOUNT_FILE()); } catch { /* ignore */ }
 }
 
@@ -198,8 +205,8 @@ async function ensureValidAccount() {
   // MC token still fresh?
   if (acc.expiresAt - Date.now() > 5 * 60 * 1000) return acc;
 
-  // MS refresh expired? Nothing we can do.
-  if (!acc.msRefresh || acc.msExpiresAt < Date.now()) {
+  // expires_in belongs to the access token. Let Microsoft validate refresh.
+  if (!acc.msRefresh) {
     clearAccount();
     return null;
   }

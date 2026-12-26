@@ -1,3 +1,4 @@
+import { signOutHere } from "@/lib/account-actions";
 import { sessionWarnings } from "../sessions";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -62,7 +63,8 @@ export const ControlCentre = ({ frame }: { frame?: string | null }) => {
   const [closeId, setCloseId] = useState<string | null>(null);
   const warnings = sessionWarnings(c.sessions.data?.sessions ?? [], s.sessionLimit, c.sessions.data?.freeMem);
   const game = running.find(g => g.id === c.runningId) || running[0];
-  const gameNative = useGameNative(game, true);
+  const observed = c.sessions.data?.sessions.find(s => s.id === game?.id && s.running)?.exePath;
+  const gameNative = useGameNative(game && observed ? {...game,path:observed} : game, true);
   const pause = pauseState(gameNative.status);
   const close = () => {
     c.setControlCentre(false);
@@ -245,7 +247,7 @@ export const ControlCentre = ({ frame }: { frame?: string | null }) => {
       <>
         <InfoRow label={c.profile?.display_name || c.profile?.username || "Rubix account"} value={c.profile ? `@${c.profile.username}` : ""} />
         {c.profile && <ActionRow label="View profile" hint="Opens in Desktop Mode" onClick={() => navigate(`/u/${c.profile!.username}`)} />}
-        <ActionRow label="Sign out" danger onClick={() => void supabase.auth.signOut()} />
+        <ActionRow label="Sign out" danger onClick={() => void signOutHere()} />
       </>
     ),
     quick: (

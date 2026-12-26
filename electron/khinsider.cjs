@@ -76,7 +76,7 @@ const TRACK_JS = `(() => {
   return { url: a || null };
 })()`;
 
-module.exports = function registerSoundtrackIpc() {
+module.exports = function registerSoundtrackIpc(registrar = ipcMain) {
   const cacheFile = path.join(app.getPath("userData"), "khinsider-cache.json");
   let cache = {};
   try {
@@ -182,7 +182,7 @@ module.exports = function registerSoundtrackIpc() {
   // /game-soundtracks/album/<slug>/<file>, the file part still percent-encoded as the site links it.
   const TRACK_PATH = /^\/game-soundtracks\/album\/[A-Za-z0-9][A-Za-z0-9._-]{0,200}\/[A-Za-z0-9%._~!'()*+,;=@&$-]{1,400}$/;
 
-  ipcMain.handle("console:ost-search", (_e, query) => {
+  registrar.handle("console:ost-search", (_e, query) => {
     if (typeof query !== "string") return { ok: false, error: "Invalid query" };
     const q = query.replace(/\s+/g, " ").trim().slice(0, 100);
     if (q.length < 2) return { ok: false, error: "Invalid query" };
@@ -191,7 +191,7 @@ module.exports = function registerSoundtrackIpc() {
     }));
   });
 
-  ipcMain.handle("console:ost-album", (_e, slug) => {
+  registrar.handle("console:ost-album", (_e, slug) => {
     if (typeof slug !== "string" || !SLUG.test(slug)) return { ok: false, error: "Invalid album" };
     return cached("album", slug, async () => {
       const res = await scrape(`/game-soundtracks/album/${slug}`, ALBUM_JS);
@@ -200,7 +200,7 @@ module.exports = function registerSoundtrackIpc() {
     });
   });
 
-  ipcMain.handle("console:ost-track", (_e, payload) => {
+  registrar.handle("console:ost-track", (_e, payload) => {
     const p = payload && typeof payload.path === "string" ? payload.path : "";
     if (!TRACK_PATH.test(p)) return { ok: false, error: "Invalid track" };
     if (payload.fresh) delete cache[`track:${p}`];

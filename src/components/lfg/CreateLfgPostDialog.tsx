@@ -41,7 +41,7 @@ export const CreateLfgPostDialog = ({ open, onOpenChange, hostId, onCreated }: P
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
       if (raw) setLibraryGames(JSON.parse(raw));
-    } catch {}
+    } catch { /* optional operation unavailable */ }
 
     // Try to auto-fill from current presence
     void supabase

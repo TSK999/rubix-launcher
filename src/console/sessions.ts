@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import type { Game } from '@/lib/game-types';
 export function useGameSessions(games: Game[], interval = 5000) {
-  return useQuery({ queryKey: ['console', 'sessions', games.map(g => `${g.id}:${g.path || ''}`).join('|')],
+  return useQuery({ queryKey: ['console', 'sessions', games.map(g => `${g.id}:${g.path || ''}:${g.steamAppId || ''}`).join('|')],
     enabled: !!window.rubix?.console?.sessions,
     refetchInterval: interval,
     queryFn: () => window.rubix!.console!.sessions!(games.map(g => ({ id: g.id, exePath: g.path, steamAppId: g.steamAppId }))),

@@ -24,7 +24,7 @@ export const ControllerModeProvider = ({ children }: { children: ReactNode }) =>
     setEnabledState(v);
     try {
       localStorage.setItem(STORAGE_KEY, v ? "1" : "0");
-    } catch {}
+    } catch { /* optional operation unavailable */ }
   }, []);
 
   const toggle = useCallback(() => setEnabled(!enabled), [enabled, setEnabled]);

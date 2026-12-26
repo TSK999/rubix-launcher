@@ -1,0 +1,2 @@
+electron/native/RubixNative.cs text eol=lf
+electron/native/bin/*.exe binary

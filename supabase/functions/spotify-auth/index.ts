@@ -164,16 +164,13 @@ function json(data: unknown, status = 200) {
 }
 
 function normalizeReturnTo(value: unknown, origin: string) {
-  const fallback = origin || "/";
-  if (typeof value !== "string" || !value.trim()) return fallback;
-
+  const site = Deno.env.get("RUBIX_SITE_URL") || "https://rubixlauncher.lovable.app";
+  const allowed = [new URL(site).origin,...(Deno.env.get("RUBIX_RETURN_ORIGINS") || "").split(",").filter(Boolean)];
   try {
-    const parsed = new URL(value, origin || undefined);
-    if (origin && parsed.origin !== origin) return fallback;
-    return parsed.toString();
-  } catch {
-    return fallback;
-  }
+    const url = new URL(typeof value === "string" ? value : "/", allowed.includes(origin) ? origin : site);
+    if (allowed.includes(url.origin) && url.protocol === "https:" && !url.username && !url.password) return url.href;
+  } catch { /* use trusted default */ }
+  return site;
 }
 
 function appendSpotifyStatus(target: string, status: "linked" | "error") {
@@ -190,13 +187,7 @@ function appendSpotifyStatus(target: string, status: "linked" | "error") {
 }
 
 function htmlRedirect(target: string) {
-  // Spotify redirects the browser here directly; we bounce back to the app.
-  // Use referer-derived origin if absolute URL not provided.
-  const html = `<!doctype html><meta http-equiv="refresh" content="0;url=${target}"><script>location.replace(${JSON.stringify(target)})</script>`;
-  return new Response(html, {
-    status: 200,
-    headers: { "Content-Type": "text/html" },
-  });
+  return Response.redirect(normalizeReturnTo(target, ""), 303);
 }
 
 // HMAC-signed OAuth state to prevent forgery (callback would otherwise trust
@@ -226,7 +217,12 @@ function b64urlDecode(s: string): Uint8Array {
 }
 async function signState(payload: { uid: string; returnTo: string }): Promise<string> {
   const key = await getStateKey();
-  const body = b64urlEncode(new TextEncoder().encode(JSON.stringify(payload)));
+  const nonce = crypto.randomUUID();
+  const expires = Date.now()+600000;
+  const admin = createClient(SUPABASE_URL,SUPABASE_SERVICE_ROLE_KEY);
+  const {error}=await admin.from("spotify_login_attempts").insert({nonce, user_id:payload.uid,expires_at:new Date(expires).toISOString()});
+  if(error) throw Error("Unable to start login");
+  const body = b64urlEncode(new TextEncoder().encode(JSON.stringify({...payload,nonce,expires})));
   const sigBuf = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(body));
   const sig = b64urlEncode(new Uint8Array(sigBuf));
   return `${body}.${sig}`;
@@ -242,5 +238,10 @@ async function verifyState(raw: string): Promise<{ uid: string; returnTo: string
     new TextEncoder().encode(body),
   );
   if (!ok) throw new Error("bad signature");
-  return JSON.parse(new TextDecoder().decode(b64urlDecode(body)));
+  const state=JSON.parse(new TextDecoder().decode(b64urlDecode(body)));
+  if (!state.nonce || !(state.expires>Date.now())) throw Error("Expired login");
+  const admin=createClient(SUPABASE_URL,SUPABASE_SERVICE_ROLE_KEY);
+  const {data,error}=await admin.from("spotify_login_attempts").delete().eq("nonce",state.nonce).eq("user_id",state.uid).select("nonce").single();
+  if(error || !data) throw Error("Invalid login");
+  return state;
 }

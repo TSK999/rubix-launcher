@@ -51,7 +51,9 @@ export const startSpotifyOAuth = async (returnTo: string): Promise<string> => {
   if (error || !data?.url) {
     throw new Error(error?.message || "Failed to start Spotify OAuth");
   }
-  return data.url as string;
+  const url = new URL(data.url);
+  if (url.origin !== "https://accounts.spotify.com") throw Error("Unexpected Spotify provider");
+  return url.href;
 };
 
 /** Look up which Rubix users (by user_id) have linked Spotify. */

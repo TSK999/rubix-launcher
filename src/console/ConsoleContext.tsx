@@ -219,7 +219,11 @@ export const ConsoleProvider = ({ children }: { children: ReactNode }) => {
     preflight.current = true;
     let latest = sessions.data;
     try {
-      if (window.rubix?.console?.sessions) latest = (await sessions.refetch()).data ?? latest;
+      if (window.rubix?.console?.sessions) {
+        const scan = await sessions.refetch({throwOnError:true});
+        if (scan.isError || !scan.data?.ok) throw Error("Scan unavailable");
+        latest = scan.data;
+      }
     } catch { toast.error("Could not check running games", { description: "Use Alt+Tab to check for an existing game before trying again." }); return; }
     finally { preflight.current = false; }
     if (window.rubix?.console?.sessions && latest?.ok === false) { toast.error("Game process detection is unavailable", { description: "No second instance was started. Check running games with Alt+Tab." }); return; }

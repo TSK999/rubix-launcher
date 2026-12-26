@@ -1,3 +1,4 @@
+import { toast } from "sonner";
 import { writeLocalJson } from "@/lib/library-storage";
 import { useSyncExternalStore } from "react";
 
@@ -133,12 +134,10 @@ const listeners = new Set<() => void>();
 export const getSettings = () => current;
 
 export const updateSettings = (patch: Partial<ConsoleSettings>) => {
-  current = { ...current, ...patch };
-  try {
-    writeLocalJson(KEY, current);
-  } catch {
-    /* storage full or blocked — settings stay for this session */
-  }
+  const next = { ...current, ...patch };
+  try { writeLocalJson(KEY, next); }
+  catch { toast.error("Settings could not be saved. Check available storage."); return; }
+  current = next;
   listeners.forEach((l) => l());
 };
 

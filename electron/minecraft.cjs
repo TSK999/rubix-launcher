@@ -11,7 +11,7 @@
 //     installed-mods.json          ← { [projectId]: { projectId, fileId, fileName, name, dependencies:[ids] } }
 //     instance.json                ← per-instance metadata snapshot
 
-const { app, ipcMain, dialog, shell, BrowserWindow } = require("electron");
+const { app, dialog, shell, BrowserWindow } = require("electron");
 const path = require("path");
 const fs = require("fs");
 const fsp = fs.promises;
@@ -48,7 +48,7 @@ function readJson(p, fallback) {
 }
 function writeJson(p, obj) {
   ensureDir(path.dirname(p));
-  fs.writeFileSync(p, JSON.stringify(obj, null, 2), "utf-8");
+  require("./mod-store.cjs").atomicJson(p,obj);
 }
 
 function safeName(n) {
@@ -56,7 +56,9 @@ function safeName(n) {
 }
 
 function instanceDir(name) {
-  return path.join(INSTANCES_DIR(), safeName(name));
+  const id = safeName(name);
+  if (!id || /[. ]$/.test(id) || ['constructor','__proto__','prototype'].includes(id)) throw Error('Invalid instance name');
+  return require('./mod-store.cjs').inside(INSTANCES_DIR(),id);
 }
 
 function readRegistry() {
@@ -122,6 +124,7 @@ function dirSize(p) {
 }
 
 // ---------- IPC: meta ----------
+module.exports = function registerMinecraft(ipcMain) {
 ipcMain.handle("mc:env", async () => {
   ensureDir(ROOT());
   ensureDir(INSTANCES_DIR());
@@ -153,7 +156,7 @@ ipcMain.handle("mc:get-instance", async (_e, { name }) => {
 });
 
 // ---------- IPC: create instance ----------
-ipcMain.handle("mc:create-instance", async (_e, payload) => {
+async function createInstance(_e, payload, overrides) {
   try {
     const { name, mcVersion, loader, loaderVersion } = payload || {};
     if (!name || !mcVersion || !loader) {
@@ -191,15 +194,16 @@ ipcMain.handle("mc:create-instance", async (_e, payload) => {
       javaPath: "java",
       installerPath,
     };
+    if (overrides && fs.existsSync(overrides)) copyDirSync(overrides,dir);
     writeJson(path.join(dir, "instance.json"), inst);
     writeJson(path.join(dir, "installed-mods.json"), {});
-    reg[name] = inst;
-    writeRegistry(reg);
+    writeRegistry({...readRegistry(), [name]:inst});
     return { ok: true, instance: { ...inst, dir } };
   } catch (err) {
     return { ok: false, error: String(err?.message || err) };
   }
-});
+}
+ipcMain.handle("mc:create-instance", (event,payload)=>createInstance(event,payload));
 
 async function cacheLoaderInstaller(loader, mc, lv) {
   ensureDir(INSTALLER_CACHE());
@@ -253,6 +257,7 @@ ipcMain.handle("mc:duplicate-instance", async (_e, { name, newName }) => {
   if (!reg[name]) return { ok: false, error: "Not found" };
   if (reg[newName]) return { ok: false, error: "Name taken" };
   try {
+    if (fs.existsSync(instanceDir(newName))) throw Error("Folder exists");
     copyDirSync(instanceDir(name), instanceDir(newName));
     const inst = { ...reg[name], name: newName, createdAt: new Date().toISOString(), lastPlayed: null };
     reg[newName] = inst;
@@ -306,7 +311,7 @@ ipcMain.handle("mc:install-mod", async (_e, payload) => {
     if (!fs.existsSync(dir)) return { ok: false, error: "Instance not found" };
     const modsDir = path.join(dir, "mods");
     ensureDir(modsDir);
-    const dest = path.join(modsDir, fileName);
+    const dest = require("./mod-store.cjs").inside(modsDir,fileName);
     await downloadTo(downloadUrl, dest);
     const installed = readJson(path.join(dir, "installed-mods.json"), {});
     installed[String(projectId)] = {
@@ -360,14 +365,9 @@ ipcMain.handle("mc:import-modpack", async (_e, { instanceName }) => {
   });
   if (result.canceled || !result.filePaths[0]) return { ok: false, canceled: true };
   const zipPath = result.filePaths[0];
+  const tmpDir = fs.mkdtempSync(path.join(app.getPath("temp"), "rubix-mp-"));
   try {
-    // Parse manifest.json without unzip dependency: shell out to system unzip.
-    const tmpDir = path.join(app.getPath("temp"), `rubix-mp-${Date.now()}`);
-    ensureDir(tmpDir);
-    const unzip = spawnSync("unzip", ["-o", zipPath, "-d", tmpDir]);
-    if (unzip.status !== 0) {
-      return { ok: false, error: "Failed to extract modpack (system unzip required)" };
-    }
+    await require("./mod-store.cjs").extract(zipPath,tmpDir,"");
     const manifest = readJson(path.join(tmpDir, "manifest.json"), null);
     if (!manifest) return { ok: false, error: "Modpack manifest.json not found" };
     const mc = manifest?.minecraft?.version || "";
@@ -375,34 +375,17 @@ ipcMain.handle("mc:import-modpack", async (_e, { instanceName }) => {
     const [loaderName, loaderVersion] = rawLoader.split("-");
     const loader = (loaderName || "vanilla").replace(/^([a-z])/, (c) => c.toUpperCase());
     const name = instanceName || manifest.name || `Modpack ${Date.now()}`;
-    // Create instance
-    const create = await ipcMain._invokeHandlers?.get("mc:create-instance")?.(_e, {
-      name, mcVersion: mc, loader, loaderVersion,
-    });
-    // Fallback: direct create
-    let inst = create?.instance;
-    if (!inst) {
-      const reg = readRegistry();
-      if (reg[name]) return { ok: false, error: "Instance name taken" };
-      const dir = instanceDir(name);
-      for (const sub of ["mods", "config", "resourcepacks", "saves", "screenshots"]) ensureDir(path.join(dir, sub));
-      inst = { name, mcVersion: mc, loader, loaderVersion, createdAt: new Date().toISOString(), lastPlayed: null, ramMb: 2048, javaPath: "java" };
-      writeJson(path.join(dir, "instance.json"), inst);
-      writeJson(path.join(dir, "installed-mods.json"), {});
-      reg[name] = inst; writeRegistry(reg);
-    }
-    // Copy overrides/
-    const overrides = path.join(tmpDir, manifest.overrides || "overrides");
-    if (fs.existsSync(overrides)) copyDirSync(overrides, instanceDir(name));
+    const overrides = require("./mod-store.cjs").inside(tmpDir,manifest.overrides || "overrides");
+    const create = await createInstance(_e,{ name,mcVersion:mc,loader,loaderVersion },overrides);
+    if (!create.ok) return create;
     // Return files-to-fetch so the renderer can resolve & download via CF API
     const files = (manifest.files ?? []).map((f) => ({
       projectID: f.projectID, fileID: f.fileID, required: f.required !== false,
     }));
-    try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch (_e) { /* ignore */ }
     return { ok: true, instance: name, mcVersion: mc, loader, loaderVersion, files };
   } catch (err) {
     return { ok: false, error: String(err?.message || err) };
-  }
+  } finally { fs.rmSync(tmpDir,{recursive:true,force:true}); }
 });
 
 // ---------- IPC: Microsoft sign-in ----------
@@ -419,8 +402,10 @@ ipcMain.handle("mc:whoami", async () => {
 let _activeSignIn = null;
 ipcMain.handle("mc:sign-in-start", async () => {
   try {
+    const attempt = {};
+    _activeSignIn = attempt;
     const dc = await msal.startDeviceCode();
-    _activeSignIn = { deviceCode: dc.device_code, cancelled: false };
+    if (_activeSignIn !== attempt) return {ok:false,error:"Cancelled"};
     // Try to open the verification page for the user.
     msal.openVerificationUrl(dc.verification_uri || "https://microsoft.com/link");
 
@@ -428,13 +413,14 @@ ipcMain.handle("mc:sign-in-start", async () => {
     (async () => {
       try {
         const tok = await msal.pollForMsToken(dc.device_code, dc.interval, dc.expires_in);
-        if (_activeSignIn?.cancelled) return;
-        const acc = await msal.finishSignIn(tok.access_token, tok.refresh_token, tok.expires_in);
+        if (_activeSignIn !== attempt) return;
+        const acc = await msal.finishSignIn(tok.access_token, tok.refresh_token, tok.expires_in, () => _activeSignIn === attempt);
+        if (_activeSignIn !== attempt) return;
         broadcast("mc:sign-in-complete", { ok: true, account: { uuid: acc.uuid, name: acc.name } });
       } catch (err) {
-        broadcast("mc:sign-in-complete", { ok: false, error: String(err?.message || err) });
+        if (_activeSignIn === attempt) broadcast("mc:sign-in-complete", { ok: false, error: String(err?.message || err) });
       } finally {
-        _activeSignIn = null;
+        if (_activeSignIn === attempt) _activeSignIn = null;
       }
     })();
 
@@ -456,6 +442,7 @@ ipcMain.handle("mc:sign-in-cancel", async () => {
 });
 
 ipcMain.handle("mc:sign-out", async () => {
+  _activeSignIn = null;
   msal.clearAccount();
   return { ok: true };
 });
@@ -517,7 +504,7 @@ ipcMain.handle("mc:install-pack", async (_e, payload) => {
     ensureDir(folder);
 
     let finalName = fileName;
-    const dest = path.join(folder, finalName);
+    const dest = require("./mod-store.cjs").inside(folder,finalName);
     if (fs.existsSync(dest) || fs.existsSync(dest + ".disabled")) {
       if (replace === "replace") {
         try { fs.unlinkSync(dest); } catch (_e) { /* ignore */ }
@@ -678,4 +665,6 @@ ipcMain.handle("mc:launch", async (_e, { name }) => {
   }
 });
 
-module.exports = {};
+
+
+};

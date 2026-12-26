@@ -14,5 +14,5 @@ it('reuses on-disk official artwork, deduplicates requests, and refreshes only d
   expect(results[0].ok).toBe(true);expect(results[0].dataUrl).toBe('data:image/png;base64,iVBORw0KGgo=');expect(fetch).toHaveBeenCalledTimes(1);expect(disk.size).toBe(1);
   register();expect((await handler({sender},payload)).ok).toBe(true);expect(fetch).toHaveBeenCalledTimes(1);
   await handler({sender},{...payload,refresh:true});expect(fetch).toHaveBeenCalledTimes(2);
-  expect([...disk.keys()][0]).toMatch(/^\/profile\/console-artwork-v1\/[a-f0-9]{64}\.json$/);
+  expect([...disk.keys()][0].replace(/\\/g,"/")).toMatch(/^\/profile\/console-artwork-v1\/[a-f0-9]{64}\.json$/);
 });

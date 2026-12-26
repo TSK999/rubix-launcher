@@ -112,7 +112,16 @@ const Index = () => {
   useEffect(() => {
     if (games === initialGames.current || libraryError.current) return;
     try { writeLibrary(games, localStorage, { deletedIds: [...intentionalDeletions.current], expectedRaw: libraryRaw.current }); libraryRaw.current = localStorage.getItem(STORAGE_KEY); intentionalDeletions.current.clear(); window.dispatchEvent(new Event("rubix:games-changed")); }
-    catch { libraryError.current = true; toast.error("Could not save the library. Your previous data has been preserved."); }
+    catch {
+      intentionalDeletions.current.clear();
+      try {
+        const saved = readLibrary();
+        libraryRaw.current = localStorage.getItem(STORAGE_KEY);
+        initialGames.current = saved;
+        setGames(saved);
+      } catch { libraryError.current = true; }
+      toast.error("Save failed. Previous data preserved. Free space or reload before retrying.");
+    }
   }, [games]);
 
   const sensors = useSensors(
@@ -199,15 +208,14 @@ const Index = () => {
 
   const launchGame = async (g: Game) => {
     setLaunchingGame(g);
-    // Update stats first
-    setGames((all) =>
+    const res = await launchLibraryGame(g);
+    if (res.ok && res.kind === "success") setGames((all) =>
       all.map((x) =>
         x.id === g.id
           ? { ...x, lastPlayedAt: Date.now(), playCount: (x.playCount ?? 0) + 1 }
           : x
       )
     );
-    const res = await launchLibraryGame(g);
     if (res.kind === "success") toast.success(res.message);
     else if (res.kind === "info") toast(res.message, { description: res.description });
     else toast.error(res.message, { description: res.description });

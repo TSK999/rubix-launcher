@@ -33,6 +33,7 @@ const fetchProfile = (userId: string, stamp = generation): Promise<void> => {
 };
 const accept = (session: Session | null) => {
   const changed = snapshot.user?.id !== session?.user.id;
+  if (changed) void import("@/lib/passport").then(m=>m.playtimeAccount(snapshot.user?.id)).catch(()=>console.warn("Playtime unavailable"));
   const stamp = ++generation;
   publish({ session, user: session?.user ?? null, loading: false, ...(changed || !session ? { profile: null } : {}) });
   if (session?.user && (changed || !snapshot.profile)) void fetchProfile(session.user.id, stamp).catch(() => {});

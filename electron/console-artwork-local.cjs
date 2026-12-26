@@ -5,9 +5,9 @@ const { app, ipcMain, nativeImage } = require('electron');
 const steamGames = require('./console-steam-paths.cjs');
 const { createHash } = require('node:crypto');
 const MAX = 8 * 1024 * 1024;
-module.exports = function register(getWindow) {
+module.exports = function register(getWindow, registrar = ipcMain) {
   let pending = Promise.resolve();
-  ipcMain.handle('console:artwork-discover', (event, payload) => {
+  registrar.handle('console:artwork-discover', (event, payload) => {
     if (event.sender !== getWindow()?.webContents || !payload || typeof payload.title !== 'string' || payload.title.length > 300 || (payload.steamAppId !== undefined && (!Number.isInteger(payload.steamAppId) || payload.steamAppId < 1))) return { ok: false, error: 'Invalid artwork query.' };
     const work = pending.then(async () => {
       const key = createHash('sha256').update(JSON.stringify(payload)).digest('hex');

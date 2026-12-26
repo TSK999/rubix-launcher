@@ -44,7 +44,7 @@ Deno.serve(async (req) => {
 
     // Restrict to: self, accepted Rubix friends, or community co-members
     const others = requested.filter((id) => id !== callerId);
-    let allowed = new Set<string>([callerId]);
+    const allowed = new Set<string>([callerId]);
     if (others.length > 0) {
       const { data: friends } = await admin
         .from("rubix_friendships")

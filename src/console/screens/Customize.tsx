@@ -96,7 +96,8 @@ export const Customize = ({ id }: { id: string }) => {
       return;
     }
     try {
-      target.apply(await storeFile(id, target.audio ? "audio" : "image", file), file.name);
+      const ref = await storeFile(id, target.audio ? "audio" : "image", file);
+      if ((target.apply(ref, file.name) as unknown) === false) await deleteFile(ref);
     } catch {
       toast.error("Couldn't save that file");
     }
@@ -156,8 +157,7 @@ export const Customize = ({ id }: { id: string }) => {
         disabled={!custom[key]}
         className="rounded-lg bg-foreground/10 px-5 text-base focus:bg-foreground focus:text-background"
         onClick={() => {
-          void deleteFile(custom[key]);
-          set({ [key]: undefined });
+          if (set({ [key]: undefined })) void deleteFile(custom[key]);
         }}
       >
         Reset
@@ -282,9 +282,9 @@ export const Customize = ({ id }: { id: string }) => {
             className="rounded-lg bg-foreground/10 px-5 text-base focus:bg-foreground focus:text-background"
             onClick={() => {
               stopPreview();
+              if (!set({ soundtrack: undefined })) return;
               void deleteFile(track.src);
               track.alternates.forEach((a) => void deleteFile(a.src));
-              set({ soundtrack: undefined });
             }}
           >
             Reset to automatic
@@ -299,8 +299,7 @@ export const Customize = ({ id }: { id: string }) => {
             label={`Alternative track ${i + 1}`}
             value={`${describe(a.src, a.label)} · remove`}
             onClick={() => {
-              void deleteFile(a.src);
-              setTrack({ alternates: track.alternates.filter((x) => x !== a) });
+              if (setTrack({ alternates: track.alternates.filter((x) => x !== a) })) void deleteFile(a.src);
             }}
           />
         ))}

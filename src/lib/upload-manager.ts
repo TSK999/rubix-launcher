@@ -61,7 +61,7 @@ class UploadStore {
   cancel(id: string) {
     this.canceled.add(id);
     const xhr = this.xhrs.get(id);
-    if (xhr) try { xhr.abort(); } catch {}
+    if (xhr) try { xhr.abort(); } catch { /* optional operation unavailable */ }
     this.patch(id, { status: "canceled", error: "Canceled" });
   }
 
@@ -112,6 +112,10 @@ class UploadStore {
       const user = userData.user;
       if (!user) throw new Error("Not signed in");
 
+      if (job.visibility === "private") {
+        const {data,error} = await supabase.rpc("private_clip_storage_ready");
+        if (error || !data) throw Error("Private uploads require verified private storage. Your local clip is preserved.");
+      }
       // 1. Create shared_clips row (status=pending) — get slug + id
       const ext = (blob.type.split("/")[1] || "webm").split(";")[0];
       const mime = blob.type || "video/webm";
@@ -198,20 +202,20 @@ class UploadStore {
     }
   }
 
-  private uploadWithProgress(
+  private async uploadWithProgress(
     jobId: string,
     bucket: string,
     path: string,
     blob: Blob,
     contentType: string,
   ): Promise<void> {
-    return new Promise(async (resolve, reject) => {
-      try {
-        // Use signed upload URL for XHR-tracked progress
+    // Use signed upload URL for XHR-tracked progress
         const { data, error } = await supabase.storage
           .from(bucket)
           .createSignedUploadUrl(path);
-        if (error || !data) return reject(error ?? new Error("Could not get upload URL"));
+        if (error || !data) throw error ?? new Error("Could not get upload URL");
+    return new Promise<void>((resolve, reject) => {
+      try {
 
         const xhr = new XMLHttpRequest();
         this.xhrs.set(jobId, xhr);

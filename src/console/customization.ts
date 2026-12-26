@@ -1,3 +1,4 @@
+import { toast } from "sonner";
 import { writeLocalJson } from "@/lib/library-storage";
 import { useSyncExternalStore } from "react";
 
@@ -62,13 +63,12 @@ export const setCustomization = (gameId: string, patch: Partial<GameCustomizatio
   (Object.keys(next) as (keyof GameCustomization)[]).forEach((k) => {
     if (next[k] === undefined || next[k] === "") delete next[k];
   });
-  current = { ...current, [gameId]: next };
-  try {
-    writeLocalJson(KEY, current);
-  } catch {
-    /* ignore */
-  }
+  const updated = { ...current, [gameId]: next };
+  try { writeLocalJson(KEY, updated); }
+  catch { toast.error("Customization not saved. Check storage and retry."); return false; }
+  current = updated;
   listeners.forEach((l) => l());
+  return true;
 };
 
 export const useCustomizations = () => useSyncExternalStore(subscribe, getCustomizations, getCustomizations);
@@ -86,9 +86,11 @@ const openDb = () =>
 const tx = async <T>(mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBRequest<T>): Promise<T> => {
   const db = await openDb();
   return new Promise<T>((resolve, reject) => {
-    const req = fn(db.transaction(STORE, mode).objectStore(STORE));
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
+    const transaction = db.transaction(STORE, mode);
+    const req = fn(transaction.objectStore(STORE));
+    transaction.oncomplete = () => resolve(req.result);
+    transaction.onabort = () => reject(transaction.error);
+    db.close();
   });
 };
 
@@ -123,6 +125,8 @@ export const resolveMediaUrl = async (ref: string): Promise<string> => {
   if (cached) return cached;
   const blob = await tx<Blob | undefined>("readonly", (s) => s.get(ref.slice(5)));
   if (!blob) throw new Error("The uploaded file is no longer available");
+  const concurrent = urlCache.get(ref);
+  if (concurrent) return concurrent;
   const url = URL.createObjectURL(blob);
   urlCache.set(ref, url);
   return url;

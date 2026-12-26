@@ -1,3 +1,4 @@
+import { signOutHere } from "@/lib/account-actions";
 import { Link } from "react-router-dom";
 import { Film, LogOut, MessageSquare, User as UserIcon } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -103,7 +104,7 @@ const HomeMobile = () => {
             </Link>
             <span className="opacity-40">·</span>
             <button
-              onClick={() => void supabase.auth.signOut()}
+              onClick={() => void signOutHere()}
               className="flex items-center gap-1.5 hover:text-foreground transition-colors"
             >
               <LogOut className="h-3.5 w-3.5" />

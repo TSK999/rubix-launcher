@@ -117,7 +117,7 @@ function nativeFixture() {
 
 describe('native game services IPC', () => {
   const exe = 'C:\\Games\\Game.exe';
-  it('only pauses, measures or changes volume for executables from the scanned library', async () => {
+  it('rejects pause unconditionally and rejects status calls from another window', async () => {
     const f = nativeFixture();
     expect((await f.invoke('console:pause-game', { exePath: exe })).ok).toBe(false);
     expect(f.requests).toHaveLength(0);
@@ -125,6 +125,7 @@ describe('native game services IPC', () => {
     expect((await f.invoke('console:pause-game', { exePath: exe })).ok).toBe(false);
     expect((await f.invoke('console:pause-game', { exePath: 'C:\\Windows\\explorer.exe' })).ok).toBe(false);
     expect((await f.invoke('console:game-status', { exePath: exe }, {})).error).toBe('Untrusted window.');
+    expect((await f.invoke('console:game-volume', {exePath:'C:\\Other\\Game.exe',value:.5})).ok).toBe(false);
     expect(f.requests).toEqual([]);
   });
   it('rejects out-of-range volumes and forwards valid ones', async () => {
@@ -148,6 +149,7 @@ describe('native game services IPC', () => {
     expect(f.sent).toEqual([]);
     f.emit({ event: 'home', source: 'dualsense' });
     expect(f.sent).toEqual(['console:overlay-shortcut']);
+    expect((await f.invoke('console:game-volume', {exePath:'C:\\Other\\Game.exe',value:.5})).ok).toBe(false);
     expect(f.requests).toEqual([]);
     expect((await f.invoke('console:home-watch', 'yes')).ok).toBe(false);
   });
@@ -158,9 +160,9 @@ describe('native game services IPC', () => {
     expect(f.geometry).toEqual([]); // nothing covers the game before its frame exists
     await new Promise(r => setTimeout(r, 0));
     expect(f.geometry).toEqual(['top:true','show','focus']); // already fullscreen: no resize, no strip
-    expect(f.sent).toEqual(['console:overlay-frame','console:overlay-shortcut']);
+    expect(f.sent).toEqual(['console:live-games','console:overlay-frame','console:overlay-shortcut']);
     f.emit({event:'home'}); expect(f.geometry.filter(x=>x==='show')).toHaveLength(1);
-    expect(f.sent).toEqual(['console:overlay-frame','console:overlay-shortcut','console:overlay-shortcut']);
+    expect(f.sent).toEqual(['console:live-games','console:overlay-frame','console:overlay-shortcut','console:overlay-shortcut']);
     await f.invoke('console:overlay-mode',false);
     expect(f.geometry.slice(-1)).toEqual(['top:false']);
   });
@@ -196,4 +198,12 @@ describe('Control Centre game rules', () => {
     expect(loudnessGain(20)).toBe(1.5);
     expect(loudnessGain(20000)).toBe(0.7);
   });
+});
+
+it("recognizes the last record in a full 5,000-game library",async()=>{
+  const f=fixture();
+  const games=Array.from({length:5000},(_,i)=>({id:String(i),exePath:i===4999?f.processPath:""}));
+  const result=await f.invoke("console:sessions",games);
+  expect(result.ok).toBe(true);
+  expect(result.sessions.find((g:{id:string})=>g.id==="4999").running).toBe(true);
 });

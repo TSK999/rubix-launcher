@@ -98,7 +98,7 @@ function splitArgs(input) {
   return out;
 }
 
-module.exports = function registerConsoleIpc(getWindow, openOverlay) {
+module.exports = function registerConsoleIpc(getWindow, openOverlay, registrar = ipcMain) {
   const win = () => {
     const w = getWindow();
     return w && !w.isDestroyed() ? w : null;
@@ -121,24 +121,24 @@ module.exports = function registerConsoleIpc(getWindow, openOverlay) {
     }
   };
 
-  ipcMain.handle("console:window-state", () => {
+  registrar.handle("console:window-state", () => {
     const w = win();
     if (!w) return { ok: false };
     return { ok: true, fullscreen: w.isFullScreen(), minimized: w.isMinimized(), focused: w.isFocused() };
   });
-  ipcMain.handle("console:set-fullscreen", (_e, value) => {
+  registrar.handle("console:set-fullscreen", (_e, value) => {
     const w = win();
     if (!w) return { ok: false };
     w.setFullScreen(!!value);
     return { ok: true, fullscreen: !!value };
   });
-  ipcMain.handle("console:minimize", () => {
+  registrar.handle("console:minimize", () => {
     const w = win();
     if (!w) return { ok: false };
     w.minimize();
     return { ok: true };
   });
-  ipcMain.handle("console:restore", () => {
+  registrar.handle("console:restore", () => {
     const w = win();
     if (!w) return { ok: false };
     if (w.isMinimized()) w.restore();
@@ -147,14 +147,14 @@ module.exports = function registerConsoleIpc(getWindow, openOverlay) {
     return { ok: true };
   });
 
-  ipcMain.handle("console:get-startup", () => {
+  registrar.handle("console:get-startup", () => {
     try {
       return { ok: true, openAtLogin: app.getLoginItemSettings().openAtLogin };
     } catch (err) {
       return { ok: false, error: String(err && err.message) };
     }
   });
-  ipcMain.handle("console:set-startup", (_e, value) => {
+  registrar.handle("console:set-startup", (_e, value) => {
     try {
       app.setLoginItemSettings({ openAtLogin: !!value });
       return { ok: true, openAtLogin: app.getLoginItemSettings().openAtLogin };
@@ -163,7 +163,7 @@ module.exports = function registerConsoleIpc(getWindow, openOverlay) {
     }
   });
 
-  ipcMain.handle("console:power", async (_e, action) => {
+  registrar.handle("console:power", async (_e, action) => {
     if (!isWin) return { ok: false, error: "Power controls are only available on Windows" };
     if (action === "sleep") return run("rundll32.exe", ["powrprof.dll,SetSuspendState", "0,1,0"]);
     if (action === "restart") return run("shutdown.exe", ["/r", "/t", "0"]);
@@ -171,14 +171,14 @@ module.exports = function registerConsoleIpc(getWindow, openOverlay) {
     return { ok: false, error: "Unknown power action" };
   });
 
-  ipcMain.handle("console:volume-get", async () => {
+  registrar.handle("console:volume-get", async () => {
     if (!isWin) return { ok: false, error: "System volume is only available on Windows" };
     const res = await powershell(`${AUDIO_CS}\n[RubixAudio]::Volume`);
     const v = parseFloat(res.stdout.trim().replace(",", "."));
     if (!res.ok || Number.isNaN(v)) return { ok: false, error: res.error || "Could not read volume" };
     return { ok: true, volume: Math.max(0, Math.min(1, v)) };
   });
-  ipcMain.handle("console:volume-set", async (_e, value) => {
+  registrar.handle("console:volume-set", async (_e, value) => {
     if (!isWin) return { ok: false, error: "System volume is only available on Windows" };
     const v = Math.max(0, Math.min(1, Number(value)));
     if (Number.isNaN(v)) return { ok: false, error: "Invalid volume" };
@@ -186,7 +186,7 @@ module.exports = function registerConsoleIpc(getWindow, openOverlay) {
     return res.ok ? { ok: true, volume: v } : { ok: false, error: res.error };
   });
 
-  ipcMain.handle("console:storage", async () => {
+  registrar.handle("console:storage", async () => {
     const roots = isWin
       ? "CDEFGHIJKLMNOPQRSTUVWXYZ".split("").map((l) => `${l}:\\`).filter((r) => fs.existsSync(r))
       : ["/"];
@@ -200,7 +200,7 @@ module.exports = function registerConsoleIpc(getWindow, openOverlay) {
     return { ok: drives.length > 0, drives };
   });
 
-  ipcMain.handle("console:system-info", () => ({
+  registrar.handle("console:system-info", () => ({
     ok: true,
     hostname: os.hostname(),
     platform: `${os.type()} ${os.release()}`,
@@ -210,12 +210,12 @@ module.exports = function registerConsoleIpc(getWindow, openOverlay) {
     appVersion: app.getVersion(),
   }));
 
-  ipcMain.handle("console:steam-installed", async () => {
+  registrar.handle("console:steam-installed", async () => {
     const ids = await steamInstalledIds();
     return ids ? { ok: true, appIds: ids } : { ok: false, error: "Steam installation not found" };
   });
 
-  ipcMain.handle("console:game-running", async (_e, payload) => {
+  registrar.handle("console:game-running", async (_e, payload) => {
     if (!isWin) return { ok: true, supported: false, running: false };
     const appId = Number(payload && payload.steamAppId);
     if (Number.isInteger(appId) && appId > 0) {
@@ -230,7 +230,7 @@ module.exports = function registerConsoleIpc(getWindow, openOverlay) {
     return { ok: true, supported: false, running: false };
   });
 
-  ipcMain.handle("console:launch-with-args", async (_e, payload) => {
+  registrar.handle("console:launch-with-args", async (_e, payload) => {
     const target = payload && typeof payload.path === "string" ? payload.path.trim() : "";
     if (!/\.exe$/i.test(target) || !path.isAbsolute(target) || !fs.existsSync(target)) {
       return { ok: false, error: "Launch arguments are only supported for local .exe games" };
@@ -250,7 +250,7 @@ module.exports = function registerConsoleIpc(getWindow, openOverlay) {
     }
   });
 
-  ipcMain.handle("console:set-overlay-shortcut", (_e, accel) => {
+  registrar.handle("console:set-overlay-shortcut", (_e, accel) => {
     try {
       if (overlayAccelerator && globalShortcut.isRegistered(overlayAccelerator)) {
         globalShortcut.unregister(overlayAccelerator);

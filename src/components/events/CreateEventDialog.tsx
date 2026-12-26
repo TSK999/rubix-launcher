@@ -48,7 +48,7 @@ export const CreateEventDialog = ({ open, onOpenChange, communityId, creatorId, 
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
       if (raw) setLibraryGames(JSON.parse(raw));
-    } catch {}
+    } catch { /* optional operation unavailable */ }
   }, [open, communityId]);
 
   const reset = () => {

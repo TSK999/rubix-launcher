@@ -63,7 +63,15 @@ export function usePlayerConnect(userId?: string) {
       const expected = libraryRequests.get(event.commandId);
       if (!expected || event.version !== 1 || event.sourceDeviceId !== expected.peer || event.targetDeviceId !== id || event.scope !== expected.scope || !validLibraryPage(event.data)) return;
       libraryRequests.delete(event.commandId);
-      if (event.scope === "artwork" && event.data.image && expected.id) { const image = event.data.image; setArtworks(old => ({ ...old, [expected.id!]: image })); }
+      if (event.scope === "artwork" && event.data.image && expected.id) { const image = event.data.image; setArtworks(old => {
+          const next = {...old};
+          const key = expected.peer + ":" + expected.id;
+          delete next[key];
+          next[key] = image;
+          let size = 0;
+          for (const k of Object.keys(next).reverse()) if ((size += next[k].length) > 8*1024*1024) delete next[k];
+          return next;
+        }); }
       if (event.data.items) {
         const ids = catalogueArtworkIds(event.data);
         // Serial requests respect the existing ACK limit and cover every visible catalogue item.
@@ -76,7 +84,7 @@ export function usePlayerConnect(userId?: string) {
       else if (latestLibrary === event.commandId) setLibrary({ deviceId: expected.peer, scope: event.scope, data: event.data });
     };
     const pending = new Map<string, { target: string; timer: ReturnType<typeof setTimeout>; resolve: () => void; reject: (e: Error) => void }>();
-    const publish = () => { if (!stopped) { setStates({ ...live }); setPlaying(personalMusicPlaying(live)); } };
+    const publish = () => { if (!stopped) { setStates(old=>Object.keys(old).length===Object.keys(live).length && Object.keys(live).every(k=>old[k]===live[k]) ? old : {...live}); setPlaying(personalMusicPlaying(live)); } };
     const send = async (peer: string, type: CommandType, payload: Record<string, unknown> = {}, nowPlaying = false) => {
       if (stopped || (!channel && localDevice !== peer) || !peers.some(d => d.deviceId === peer)) throw Error("Player is offline.");
       if (pending.size >= 32) throw Error("Too many pending Player commands.");
@@ -154,7 +162,7 @@ export function usePlayerConnect(userId?: string) {
       await supabase.realtime.setAuth(session!.access_token);
       // Existing Player requires the source controller device to be registered under this auth session.
       const metadata = { name: "Rubix Launcher", platform: window.rubix?.isElectron ? "windows" : "web",
-        client_version: "1.9.1", capabilities: [] as Json, last_seen_at: new Date().toISOString() };
+        client_version: import.meta.env.VITE_APP_VERSION || "development", capabilities: [] as Json, last_seen_at: new Date().toISOString() };
       const existing = await supabase.from("player_devices").select("device_id").eq("user_id", userId).eq("device_id", id).maybeSingle();
       if (stopped) return;
       if (existing.error) throw Error("Player device access could not be checked.");
@@ -188,7 +196,7 @@ export function usePlayerConnect(userId?: string) {
           setStatus(state === "SUBSCRIBED" ? "online" : "offline");
           if (state === "SUBSCRIBED") {
             setError(null);
-            void channel!.track({ deviceId: id, name: "Rubix Launcher", platform: window.rubix?.isElectron ? "windows" : "web", version: "1.9.1", capabilities: [], serverId: null });
+            void channel!.track({ deviceId: id, name: "Rubix Launcher", platform: window.rubix?.isElectron ? "windows" : "web", version: import.meta.env.VITE_APP_VERSION || "development", capabilities: [], serverId: null });
             for (const d of peers) void send(d.deviceId, "state_request").catch(() => {});
           } else if (["CLOSED", "CHANNEL_ERROR", "TIMED_OUT"].includes(state)) {
             pending.forEach(p => { clearTimeout(p.timer); p.reject(Error("Player disconnected; command outcome is unconfirmed.")); }); pending.clear();
@@ -200,6 +208,7 @@ export function usePlayerConnect(userId?: string) {
     })().catch(e => { if (!stopped) { setStatus("offline"); setError(e.message); } });
     const timer = setInterval(publish, 2000);
     const heartbeat = setInterval(() => {
+      if (!channel || stopped) return;
       void supabase.from("player_devices").update({ last_seen_at: new Date().toISOString() }).eq("user_id", userId).eq("device_id", id).then(() => {});
     }, 30000);
     return () => {
@@ -209,6 +218,6 @@ export function usePlayerConnect(userId?: string) {
     };
   }, [userId]);
   const state = target ? states[target] : undefined;
-  return { devices, states, state, target, setTarget, status, error, playing, transport, artworks, library: library?.deviceId === target ? library : null, artwork: artwork?.deviceId === target ? artwork.image : null,
+  return { devices, states, state, target, setTarget, status, error, playing, transport, artworks: Object.fromEntries(Object.entries(artworks).filter(([k])=>target && k.startsWith(target+":")).map(([k,v])=>[k.slice(k.indexOf(":")+1),v])), library: library?.deviceId === target ? library : null, artwork: artwork?.deviceId === target ? artwork.image : null,
     command: (type: CommandType, payload: Record<string, unknown> = {}) => target && sendRef.current ? sendRef.current(target, type, payload) : Promise.reject(Error("No online Player selected.")) };
 }

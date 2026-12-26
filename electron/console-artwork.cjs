@@ -12,8 +12,8 @@ async function withSlot(work) {
   else active++;
   try { return await work(); } finally { const next = queue.shift(); if (next) next(); else active--; }
 }
-module.exports = function register(getWindow) {
-  ipcMain.handle('console:artwork-get', async (event, payload) => {
+module.exports = function register(getWindow, registrar = ipcMain) {
+  registrar.handle('console:artwork-get', async (event, payload) => {
     if (event.sender !== getWindow()?.webContents || !validUrl(payload?.url) || (payload.refresh !== undefined && typeof payload.refresh !== 'boolean')) return { ok: false, error: 'Invalid artwork request.' };
     const url = payload.url;
     if (inflight.has(url)) return inflight.get(url);

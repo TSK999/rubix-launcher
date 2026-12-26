@@ -24,11 +24,18 @@ if ($c.action -eq 'battery') {
   exit
 }
 $paths = @($c.paths)
+$targets = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+foreach ($item in $paths) { if ($item) { [void]$targets.Add($item.TrimEnd('\')) } }
 $found = @()
 Get-Process | ForEach-Object {
   try {
     $p = $_
-    if ($p.Path -and @($paths | Where-Object { $p.Path -eq $_ -or $p.Path.StartsWith($_.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase) }).Count -gt 0) {
+    $candidate = $p.Path
+    while ($candidate -and !$targets.Contains($candidate)) {
+      if ($c.action -ne 'scan') { $candidate = $null; break }
+      $candidate = [IO.Path]::GetDirectoryName($candidate)
+    }
+    if ($candidate) {
       $found += @{path=$p.Path; pid=$p.Id; memory=$p.WorkingSet64; cpuSeconds=$p.CPU; window=($p.MainWindowHandle -ne 0); responsive=($p.MainWindowHandle -ne 0 -and $p.Responding); processStartedAt=([DateTimeOffset]$p.StartTime).ToUnixTimeMilliseconds()}
       if ($c.action -eq 'resume' -and $p.MainWindowHandle -ne 0) {
         [void][RubixWindows]::ShowWindowAsync($p.MainWindowHandle, 9)

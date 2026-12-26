@@ -10,16 +10,19 @@ function windows(action, paths = []) {
   const config = Buffer.from(JSON.stringify({ action, paths })).toString('base64');
   // PowerShell cannot open a .ps1 inside app.asar. Node reads it and passes its contents.
   const source = fs.readFileSync(path.join(__dirname, 'console-windows.ps1'), 'utf8').replace('param([string]$Config)', '$Config = $env:RUBIX_SCAN_CONFIG');
-  const encoded = Buffer.from(source, 'utf16le').toString('base64');
-  return new Promise(resolve => execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', encoded], { windowsHide: true, timeout: 10000, maxBuffer: 2 * 1024 * 1024, env: { ...process.env, RUBIX_SCAN_CONFIG: config } }, (err, stdout) => {
+  const large = config.length > 24000;
+  const encoded = Buffer.from(large ? source.replace('$env:RUBIX_SCAN_CONFIG', '[Console]::In.ReadToEnd()') : source, 'utf16le').toString('base64');
+  return new Promise(resolve => { const child = execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', encoded], { windowsHide: true, timeout: 10000, maxBuffer: 2 * 1024 * 1024, env: { ...process.env, RUBIX_SCAN_CONFIG: large ? "" : config } }, (err, stdout) => {
     if (err) return resolve({ ok: false, error: 'Windows native information is unavailable.' });
     try { resolve(JSON.parse(stdout.trim())); } catch { resolve({ ok: false, error: 'Could not read Windows native information.' }); }
-  }));
+  });
+  if (large) { child.stdin.on("error", () => resolve({ ok:false, error:"Scan input failed" })); child.stdin.end(config); }
+  });
 }
 const steamGames = require('./console-steam-paths.cjs');
 const noNative = { available: false, on() {}, request: async () => ({ ok: false, error: 'Requires Windows desktop.' }) };
-module.exports = function register(getWindow, native = noNative) {
-  const handle = (name, handler) => ipcMain.handle(name, (e, ...args) => {
+module.exports = function register(getWindow, native = noNative, registrar = ipcMain) {
+  const handle = (name, handler) => registrar.handle(name, (e, ...args) => {
     const w = getWindow();
     if (!w || e.sender !== w.webContents) return { ok: false, error: 'Untrusted window.' };
     return handler(e, ...args);
@@ -65,8 +68,8 @@ module.exports = function register(getWindow, native = noNative) {
     return { ok: true };
   };
   const file = () => path.join(app.getPath('userData'), 'console-sessions.json');
-  let sessions = {};
-  try { const value = JSON.parse(fs.readFileSync(file(), 'utf8')); if (value && typeof value === 'object' && !Array.isArray(value)) sessions = value; } catch {}
+  let sessions = Object.create(null);
+  try { const value = JSON.parse(fs.readFileSync(file(), 'utf8')); if (value && typeof value === 'object' && !Array.isArray(value)) sessions = Object.assign(Object.create(null), value); } catch {}
   let registryPending, registryAt = 0;
   const steamStates = () => {
     if (registryPending && Date.now() - registryAt < 1000) return registryPending;
@@ -93,35 +96,46 @@ module.exports = function register(getWindow, native = noNative) {
     scanPending = { key, job }; return job;
   };
   let latestGames = [], backgroundScan = false;
+  let revision = 0, lastCommit = 0, lastSave = 0;
   const reconcile = async (_e, games) => {
-    if (!Array.isArray(games) || games.length > 500 || games.some(g => !g || typeof g.id !== 'string' || !g.id.length || g.id.length > 200 || ['__proto__', 'constructor', 'prototype'].includes(g.id) || (g.exePath !== undefined && typeof g.exePath !== 'string'))) return { ok: false, error: 'Invalid library.' };
+    if (!Array.isArray(games) || games.length > 5000 || games.some(g => !g || typeof g.id !== 'string' || !g.id.length || g.id.length > 200 || ['__proto__', 'constructor', 'prototype'].includes(g.id) || (g.exePath !== undefined && typeof g.exePath !== 'string'))) return { ok: false, error: 'Invalid library.' };
+    const token = ++revision;
     latestGames = games;
     const installed = isWin && games.some(g => Number.isInteger(g.steamAppId)) ? await steamGames() : [];
-    const directories = games.map(g => installed.find(i => i.appId === g.steamAppId)?.directory).filter(Boolean);
+    const byId = new Map(installed.map(i => [i.appId,i.directory]));
+    const directories = games.map(g => byId.get(g.steamAppId)).filter(Boolean);
     const paths = games.filter(g => validPath(g.exePath)).map(g => g.exePath);
-    allowed = new Set(paths.map(p => p.toLowerCase()));
+
     const result = await scan([...new Set([...paths, ...directories])]);
     if (!result.ok) return { ...result, sessions: [] };
     const processes = result.processes || [];
     const now = Date.now();
     const registry = games.some(g => Number.isInteger(g.steamAppId)) ? await steamStates() : new Map();
+    if (token !== revision) return { ok:false, error:"A newer scan is pending.", sessions:[] };
+    allowed = new Set();
+    const ids = new Set(games.map(g => g.id));
+    let changed = false;
     for (const game of games) {
-      const directory = installed.find(i => i.appId === game.steamAppId)?.directory?.toLowerCase();
+      const directory = byId.get(game.steamAppId)?.toLowerCase();
       const matching = processes.filter(p => typeof p.path === 'string' && (p.path.toLowerCase() === game.exePath?.toLowerCase() || (directory && p.path.toLowerCase().startsWith(directory + path.win32.sep))));
       const running = matching.find(p => p.window && p.responsive) || matching[0];
       if (running && validPath(running.path)) allowed.add(running.path.toLowerCase());
       const old = sessions[game.id];
       const steam = !running && registry.get(game.steamAppId);
+      if (!old || old.running !== !!(running || steam) || running?.pid !== old.pid) changed = true;
       const sameProcess = running ? running.pid === old?.pid && running.processStartedAt === old?.processStartedAt : old?.running;
       sessions[game.id] = { id: game.id, startedAt: running || steam ? sameProcess && old?.startedAt ? old.startedAt : now : old?.startedAt, lastSeenAt: running || steam ? now : old?.lastSeenAt, running: !!running || !!steam, supported: validPath(running?.path || game.exePath), exePath: running?.path, memory: matching.length ? matching.reduce((n,p) => n + (p.memory || 0), 0) : undefined, cpuSeconds: running?.cpuSeconds, window: !!running?.window, responsive: !!running?.responsive, pid: running?.pid, processStartedAt: running?.processStartedAt };
     }
-    for (const key of Object.keys(sessions)) if (!games.some(g => g.id === key)) delete sessions[key];
-    save();
+    for (const key of Object.keys(sessions)) if (!ids.has(key)) { delete sessions[key]; changed = true; }
+    lastCommit = now;
+    if (changed || now - lastSave > 60000) { save(); lastSave = now; }
+    const w = getWindow();
+    if (w && !w.isDestroyed?.()) w.webContents.send?.("console:live-games", Object.values(sessions).filter(s=>s.running).map(s=>s.id));
     return { ok: true, sessions: Object.values(sessions), freeMem: os.freemem(), totalMem: os.totalmem() };
   };
   handle('console:sessions', reconcile);
   const monitor = setInterval(async () => {
-    if (backgroundScan || !latestGames.length) return;
+    if (backgroundScan || scanPending || Date.now() - lastCommit < 4500 || !latestGames.length) return;
     backgroundScan = true;
     try { await reconcile(null, latestGames); } catch {} finally { backgroundScan = false; }
   }, 5000);

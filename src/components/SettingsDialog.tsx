@@ -1,3 +1,4 @@
+import { signOutHere } from "@/lib/account-actions";
 import { useEffect, useState } from "react";
 import { Film, Gamepad2, Keyboard, Link2, LogOut, Mic, Palette, Pencil, RefreshCw, Settings, Unlink } from "lucide-react";
 import { toast } from "sonner";
@@ -18,9 +19,7 @@ import { ClipsSettingsPanel } from "@/components/ClipsSettingsPanel";
 import { EditProfileDialog } from "@/components/EditProfileDialog";
 import { useControllerMode } from "@/hooks/useControllerMode";
 import { useRubixAuth } from "@/hooks/useRubixAuth";
-import { clearStoredSteamId } from "@/lib/steam-auth";
 import { disconnectSpotify, startSpotifyOAuth } from "@/lib/spotify";
-import { supabase } from "@/integrations/supabase/client";
 import {
   Select,
   SelectContent,
@@ -71,8 +70,7 @@ export const SettingsDialog = ({ open, onOpenChange, userId, steamId, onSignedOu
 
 
   const handleSignOut = async () => {
-    await supabase.auth.signOut();
-    clearStoredSteamId();
+    if (!await signOutHere()) return;
     toast("Signed out of Rubix");
     onOpenChange(false);
     onSignedOut();
@@ -81,7 +79,12 @@ export const SettingsDialog = ({ open, onOpenChange, userId, steamId, onSignedOu
   const connectSpotify = async () => {
     setSpotifyBusy(true);
     try {
-      window.location.href = await startSpotifyOAuth(window.location.href);
+      const url = await startSpotifyOAuth(window.location.href);
+      if (window.rubix?.isElectron) {
+        window.open(url,"_blank","noopener");
+        toast("Complete Spotify sign-in in your browser and return to RUBIX.");
+        setSpotifyBusy(false);
+      } else window.location.href = url;
     } catch (e) {
       toast.error("Couldn't start Spotify login", {
         description: e instanceof Error ? e.message : undefined,

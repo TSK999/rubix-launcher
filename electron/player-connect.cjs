@@ -4,12 +4,12 @@ const { app, ipcMain } = require('electron');
 const net = require('node:net');
 const fs = require('node:fs');
 const path = require('node:path');
-module.exports = getWindow => {
+module.exports = (getWindow, registrar = ipcMain) => {
   let socket = null;
   const close = () => { socket?.destroy(); socket = null; };
   const trusted = e => getWindow() && e.sender === getWindow().webContents;
   const emit = value => { const w = getWindow(); if (w && !w.isDestroyed()) w.webContents.send('console:player-local-event', value); };
-  ipcMain.handle('console:player-local-connect', async (e, userId) => {
+  registrar.handle('console:player-local-connect', async (e, userId) => {
     if (!trusted(e) || typeof userId !== 'string' || !/^[a-f0-9-]{36}$/i.test(userId)) return { ok: false };
     close();
     let peer;
@@ -46,11 +46,11 @@ module.exports = getWindow => {
       connection.on('close', () => { clearTimeout(timer); if (socket === connection) { socket = null; emit({ type: 'offline' }); } finish({ ok: false }); });
     });
   });
-  ipcMain.handle('console:player-local-send', (e, command) => {
+  registrar.handle('console:player-local-send', (e, command) => {
     if (!trusted(e) || !socket || socket.destroyed || !command || command.version !== 1 || Buffer.byteLength(JSON.stringify(command)) > 240000) return { ok: false };
     socket.write(JSON.stringify({ type: 'player_command', payload: command }) + '\n');
     return { ok: true };
   });
-  ipcMain.handle('console:player-local-disconnect', e => { if (!trusted(e)) return { ok: false }; close(); return { ok: true }; });
+  registrar.handle('console:player-local-disconnect', e => { if (!trusted(e)) return { ok: false }; close(); return { ok: true }; });
   app.on('before-quit', close);
 };

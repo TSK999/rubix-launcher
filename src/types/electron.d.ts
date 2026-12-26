@@ -86,6 +86,7 @@ declare global {
       pickExecutable: () => Promise<string | null>;
       /** Console Mode native integration (electron/console.cjs). Absent in older desktop builds. */
       console?: {
+        onLiveGames?: (fn: (ids: string[]) => void) => () => void;
         playerLocalConnect?: (userId: string) => Promise<{ ok: boolean; deviceId?: string; error?: string }>;
         playerLocalSend?: (command: unknown) => Promise<{ ok: boolean }>;
         playerLocalDisconnect?: () => Promise<{ ok: boolean }>;
