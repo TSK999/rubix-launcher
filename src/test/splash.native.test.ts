@@ -158,20 +158,28 @@ describe('splash window mode', () => {
 describe('launch confirmation', () => {
   const load = (platform: string, root = 'C:\\Windows') => {
     const source = readFileSync(path.resolve('electron/desktop-policy.cjs'), 'utf8');
-    const module = { exports: {} as { plainGame: (target: string, args: string) => boolean } };
-    vm.runInNewContext(source, { module, require: (name: string) => (name === 'node:path' ? path : name === 'node:url' ? { pathToFileURL: (file: string) => ({ href: 'file://' + file }) } : {}), process: { platform, env: { SystemRoot: root } }, __dirname: path.resolve('electron') });
-    return module.exports.plainGame;
+    const module = { exports: {} as { plainGame: (target: string, args: string) => boolean; inside: (target: string, roots: string[]) => boolean } };
+    vm.runInNewContext(source, { module, require: (name: string) => (name === 'node:path' ? path.win32 : name === 'node:fs' ? { realpathSync: { native: (file: string) => file } } : name === 'node:url' ? { pathToFileURL: (file: string) => ({ href: 'file://' + file }) } : {}), process: { platform, env: { SystemRoot: root } }, __dirname: path.resolve('electron') });
+    return module.exports;
   };
   it('lets a plain game program start without asking', () => {
-    const plain = load('win32');
+    const plain = load('win32').plainGame;
     expect(plain('C:\\Users\\Notis\\Downloads\\Cities Skylines II\\Cities2.exe', '')).toBe(true);
   });
   it('still asks for anything that could run a command', () => {
-    const plain = load('win32');
+    const plain = load('win32').plainGame;
     expect(plain('C:\\Games\\Wrapper\\vodka.exe', '--run game')).toBe(false);
     expect(plain('C:\\Windows\\System32\\cmd.exe', '')).toBe(false);
     expect(plain('c:\\WINDOWS\\..\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe', '')).toBe(false);
     expect(plain('C:\\Games\\start.bat', '')).toBe(false);
     expect(plain('C:\\Games\\Game.lnk', '')).toBe(false);
+  });
+  it('never skips the prompt for a program inside a folder the launcher downloads into', () => {
+    const { inside } = load('win32');
+    const roots = ['D:\\Games\\Skyrim\\Data\\', 'C:\\Users\\Notis\\AppData\\Roaming\\RUBIX Launcher'];
+    expect(inside('d:\\games\\skyrim\\data\\mods\\x.exe', roots)).toBe(true);
+    expect(inside('C:\\Users\\Notis\\AppData\\Roaming\\RUBIX Launcher\\rubix-mods\\x.exe', roots)).toBe(true);
+    expect(inside('D:\\Games\\Skyrim\\DataOther\\x.exe', roots)).toBe(false);
+    expect(inside('C:\\Users\\Notis\\Downloads\\Cities Skylines II\\Cities2.exe', roots)).toBe(false);
   });
 });

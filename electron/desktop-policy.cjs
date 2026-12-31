@@ -3,7 +3,7 @@ const fs = require('node:fs');
 const { pathToFileURL } = require('node:url');
 const documentUrl = pathToFileURL(path.resolve(__dirname, '../dist/index.html')).href;
 const local = url => typeof url === 'string' && url.split('#')[0] === documentUrl;
-function bind(ipc, getWindow) {
+function bind(ipc, getWindow, writableRoots = () => []) {
   // A plain game program started without arguments needs no prompt. Anything that could run a
   // command (arguments, scripts, shortcuts, Windows' own programs) is asked about once and remembered.
   let approvals = null;
@@ -24,7 +24,8 @@ function bind(ipc, getWindow) {
   }
   async function approve(target, args="") {
     if (!executable(target) || typeof args!=="string" || args.length>2000) return false;
-    if (plainGame(target, args)) return true;
+    // Folders Rubix itself downloads into never skip the prompt: a fetched file must not run unasked.
+    if (plainGame(target, args) && !inside(target, writableRoots())) return true;
     const id=JSON.stringify([target,args]);
     if (remembered().has(id)) return true;
     const { dialog }=require("electron");
@@ -92,6 +93,17 @@ function plainGame(target, args) {
   const system = path.win32.normalize(process.env.SystemRoot || 'C:\\Windows').toLowerCase();
   return file !== system && !file.startsWith(system + '\\');
 }
+const real = file => { try { return fs.realpathSync.native(file); } catch { return path.resolve(file); } };
+/** Whether the file lies in, or is, one of the given folders (links resolved, Windows paths compared without case). */
+function inside(target, roots) {
+  const fold = p => (process.platform === 'win32' ? p.toLowerCase() : p);
+  const file = fold(real(target));
+  return roots.some(root => {
+    if (typeof root !== 'string' || !root) return false;
+    const dir = fold(real(root)).replace(/[\\/]+$/, '');
+    return file === dir || file.startsWith(dir + path.sep);
+  });
+}
 function gameUrl(target) {
   try {
     const u = new URL(target);
@@ -103,4 +115,4 @@ const spawnResult = child => new Promise(resolve => {
   child.once('error', error => resolve({ok:false,error:error.message}));
   child.once('spawn', () => { child.unref(); resolve({ok:true}); });
 });
-module.exports = { bind, protect, executable, gameUrl, plainGame, spawnResult };
+module.exports = { bind, protect, executable, gameUrl, plainGame, inside, spawnResult };

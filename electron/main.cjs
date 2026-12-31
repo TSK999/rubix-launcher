@@ -6,7 +6,18 @@ const { spawn } = require("child_process");
 if (!app.requestSingleInstanceLock()) app.exit(0);
 let mainWindow = null;
 const policy = require("./desktop-policy.cjs");
-const trusted = policy.bind(ipcMain, () => mainWindow);
+// Folders the launcher downloads or unpacks files into; a program found there is always confirmed before it runs.
+function downloadFolders() {
+  const roots = [];
+  for (const name of ["userData", "temp"]) { try { roots.push(app.getPath(name)); } catch { /* not available */ } }
+  try { roots.push(require("./mc/paths.cjs").ROOT()); } catch { /* Minecraft support not loaded */ }
+  try {
+    const saved = JSON.parse(fs.readFileSync(path.join(app.getPath("userData"), "rubix-mods", "config.json"), "utf8"));
+    for (const entry of Object.values(saved)) if (entry && typeof entry.gameDataDir === "string") roots.push(entry.gameDataDir);
+  } catch { /* no mod folders configured */ }
+  return roots;
+}
+const trusted = policy.bind(ipcMain, () => mainWindow, downloadFolders);
 const persistence = require("./persistence.cjs");
 require("./console-artwork.cjs")(() => mainWindow, trusted);
 require("./console-artwork-local.cjs")(() => mainWindow, trusted);
