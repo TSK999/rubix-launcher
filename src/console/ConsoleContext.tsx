@@ -6,6 +6,7 @@ import { useGamePlaytimes } from "@/hooks/useGamePlaytimes";
 import type { GamePlaytime } from "@/lib/passport";
 import type { Game } from "@/lib/game-types";
 import { launchLibraryGame } from "@/lib/launch-game";
+import { ensureDetectedSplash, splashHoldMs, splashOf } from "@/lib/game-splash";
 import { ThemeMusicManager, type MusicState, type TrackSource } from "./audio";
 import { createConsoleTrack, playSfx, preloadSoundtrack } from "./sfx";
 import { autoThemeOf, refreshTheme, syncSoundtracks, useOstEntries } from "./autoOst";
@@ -196,7 +197,7 @@ export const ConsoleProvider = ({ children }: { children: ReactNode }) => {
   const holdMusic = useCallback((on: boolean) => manager.setSuppressed("hidden", on), [manager]);
 
   // ------------------------------------------------------- launch + return
-  const launchedRef = useRef<{ id: string; at: number; seenRunning: boolean; blurred: boolean; accepted: boolean; handedOff: boolean } | null>(null);
+  const launchedRef = useRef<{ id: string; at: number; seenRunning: boolean; blurred: boolean; accepted: boolean; handedOff: boolean; goneAt: number } | null>(null);
 
   const launchTimer = useRef<number | null>(null);
   useEffect(() => () => { if (launchTimer.current !== null) window.clearTimeout(launchTimer.current); }, []);
@@ -234,8 +235,9 @@ export const ConsoleProvider = ({ children }: { children: ReactNode }) => {
     if (warning.overLimit || warning.lowMemory) { toast.error("Close an active game before starting another", { description: warning.lowMemory ? "Less than 2 GB of memory is available." : "Your active-session limit has been reached." }); return; }
     playSfx("confirm");
     setLaunching(g);
+    void ensureDetectedSplash(g); // a splash found in the game folder fades in as soon as it is copied
     manager.setSuppressed("launch", true);
-    const attempt = { id: g.id, at: Date.now(), seenRunning: false, blurred: false, accepted: false, handedOff: false };
+    const attempt = { id: g.id, at: Date.now(), seenRunning: false, blurred: false, accepted: false, handedOff: false, goneAt: 0 };
     launchedRef.current = attempt;
     launchTimer.current = window.setTimeout(() => {
       if (launchedRef.current !== attempt || attempt.handedOff) return;
@@ -267,20 +269,33 @@ export const ConsoleProvider = ({ children }: { children: ReactNode }) => {
     if (!attempt || !attempt.accepted || !sessions.data?.ok) return;
     const current = sessions.data.sessions.find(s => s.id === attempt.id);
     if (current?.running) {
-      attempt.seenRunning = true; setRunningId(attempt.id);
+      attempt.seenRunning = true; attempt.goneAt = 0; setRunningId(attempt.id);
       if (launchReadiness(current) === "ready" && !attempt.handedOff) {
-        attempt.handedOff = true; setLaunching(null);
-        const game = games.find(g => g.id === attempt.id);
-        // Never steal focus from an external sign-in prompt or an already foregrounded game.
-        if (!attempt.blurred && (current.exePath || game?.path) && /\.exe$/i.test(current.exePath || game!.path!)) {
-          void window.rubix?.console?.resumeGame?.({ exePath: current.exePath || game?.path }).then(res => {
-            if (launchedRef.current !== attempt) return;
-            if (res.ok && settings.minimizeOnLaunch) void window.rubix?.console?.minimize();
-            if (!res.ok) toast("Game is ready — use Alt+Tab", { description: res.error });
-          }).catch(() => toast("Game is ready — use Alt+Tab"));
-        }
+        attempt.handedOff = true;
+        const handOff = () => {
+          if (launchedRef.current !== attempt) return; // cancelled, or the game closed, while the splash was held
+          setLaunching(null);
+          const game = games.find(g => g.id === attempt.id);
+          // Never steal focus from an external sign-in prompt or an already foregrounded game.
+          if (!attempt.blurred && (current.exePath || game?.path) && /\.exe$/i.test(current.exePath || game!.path!)) {
+            void window.rubix?.console?.resumeGame?.({ exePath: current.exePath || game?.path }).then(res => {
+              if (launchedRef.current !== attempt) return;
+              if (res.ok && settings.minimizeOnLaunch) void window.rubix?.console?.minimize();
+              if (!res.ok) toast("Game is ready — use Alt+Tab", { description: res.error });
+            }).catch(() => toast("Game is ready — use Alt+Tab"));
+          }
+        };
+        // A custom splash stays up for its minimum display time, counted from the moment Play was pressed.
+        const hold = splashHoldMs(attempt.at, splashOf(getCustomization(attempt.id))?.minSeconds, Date.now());
+        if (hold > 0) window.setTimeout(handOff, hold); else handOff();
       }
     } else if (attempt.seenRunning) {
+      // A wrapper or compatibility layer (such as Vodka) exits once it has handed over to the real game.
+      // Keep a custom splash up until another window is in front, or for a short grace period at most.
+      if (!attempt.handedOff && !attempt.blurred && splashOf(getCustomization(attempt.id))) {
+        attempt.goneAt ||= Date.now();
+        if (Date.now() - attempt.goneAt < 8000) return;
+      }
       setLaunching(null); finishSession();
       void window.rubix?.console?.restore();
     }

@@ -306,7 +306,8 @@ function enqueue(s:Session, seconds:number, starts=0) {
 }
 // Older backends lack the idempotent RPC. Compare-and-swap there until migration.
 async function applyDelta(uid:string,d:Delta) {
-  const {error}=await supabase.rpc("apply_game_delta", {event_id:d.id, game:d.game, title:d.title, seconds:d.seconds, longest:d.longest, starts:d.starts});
+  // Not in the generated types until the release-integrity migration is applied.
+  const {error}=await (supabase as unknown as { rpc: (fn: string, args?: Record<string, unknown>) => Promise<{ data: unknown; error: { code?: string } | null }> }).rpc("apply_game_delta", {event_id:d.id, game:d.game, title:d.title, seconds:d.seconds, longest:d.longest, starts:d.starts});
   if (!error) return true;
   if (error.code!=="PGRST202" || owner!==uid) return false;
   const table=()=>supabase.from("user_game_playtime");

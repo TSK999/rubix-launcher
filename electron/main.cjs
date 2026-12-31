@@ -10,6 +10,7 @@ const trusted = policy.bind(ipcMain, () => mainWindow);
 const persistence = require("./persistence.cjs");
 require("./console-artwork.cjs")(() => mainWindow, trusted);
 require("./console-artwork-local.cjs")(() => mainWindow, trusted);
+require("./console-splash.cjs")(() => mainWindow, trusted);
 persistence.initialize(app);
 const { autoUpdater } = require("electron-updater");
 const log = require("electron-log");

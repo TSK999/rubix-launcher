@@ -29,6 +29,36 @@ module.exports = function register(getWindow, native = noNative, registrar = ipc
   });
   let allowed = new Set();
   let bounds = null, fullscreen = false, maximized = false, opening = null;
+  // The Control Centre overlay and a game splash both borrow the main window full screen. Its previous
+  // shape is saved once, when the first of them starts, and put back when the last one ends.
+  let overlayOn = false, splashOn = false, splashTimer = null, splashHooked = false;
+  const SPLASH_LIMIT = 200000; // the renderer gives up at 180 s; this is the backstop if it never reports back
+  const saveShape = w => { if (!bounds) { bounds = w.getBounds(); fullscreen = w.isFullScreen(); maximized = w.isMaximized(); } };
+  const restoreShape = w => {
+    if (overlayOn || splashOn || !bounds) return;
+    if (!fullscreen) { w.setFullScreen(false); w.setBounds(bounds); if (maximized) w.maximize(); }
+    bounds = null;
+  };
+  // A splash is borderless and full screen but never always-on-top and never grabs focus again:
+  // launcher sign-in prompts and the game itself must be able to appear in front of it.
+  const setSplash = value => {
+    const w = getWindow();
+    if (!w || w.isDestroyed() || typeof value !== 'boolean') return { ok: false };
+    if (value && !splashOn) {
+      splashOn = true; saveShape(w);
+      if (!w.isFullScreen()) w.setFullScreen(true);
+      clearTimeout(splashTimer); splashTimer = setTimeout(() => setSplash(false), SPLASH_LIMIT); splashTimer.unref?.();
+      if (!splashHooked) { // a reload or crash of the page can never leave the window stuck full screen
+        splashHooked = true;
+        w.webContents.on?.('did-start-loading', () => setSplash(false));
+        w.webContents.on?.('render-process-gone', () => setSplash(false));
+      }
+    } else if (!value && splashOn) {
+      splashOn = false; clearTimeout(splashTimer); splashTimer = null;
+      restoreShape(w);
+    }
+    return { ok: true };
+  };
   // A still of the screen as it is right now, taken before Launcher covers the game, so the Control Centre
   // sits over the game instead of the launcher background. Kept in memory and sent only to the main window.
   const captureFrame = async (w, display) => {
@@ -49,21 +79,21 @@ module.exports = function register(getWindow, native = noNative, registrar = ipc
   const setOverlay = value => {
     const w = getWindow();
     if (!w || w.isDestroyed() || typeof value !== 'boolean') return { ok: false };
-    if (value && !bounds) {
-      bounds = w.getBounds(); fullscreen = w.isFullScreen(); maximized = w.isMaximized();
+    if (value && !overlayOn) {
+      overlayOn = true; saveShape(w);
       const display = screen.getDisplayMatching(bounds);
       opening = captureFrame(w, display).then(frame => {
         opening = null;
-        if (!bounds || w.isDestroyed()) return; // closed again while the frame was being taken
+        if (!overlayOn || w.isDestroyed()) return; // closed again while the frame was being taken
         w.webContents.send('console:overlay-frame', frame);
         w.setAlwaysOnTop(true, 'floating'); if (w.isMinimized()) w.restore();
         if (!w.isFullScreen()) w.setFullScreen(true);
         w.show(); w.focus();
       });
-    } else if (!value && bounds) {
+    } else if (!value && overlayOn) {
+      overlayOn = false;
       w.setAlwaysOnTop(false);
-      if (!fullscreen) { w.setFullScreen(false); w.setBounds(bounds); if (maximized) w.maximize(); }
-      bounds = null;
+      restoreShape(w);
     }
     return { ok: true };
   };
@@ -172,13 +202,14 @@ module.exports = function register(getWindow, native = noNative, registrar = ipc
   const openOverlay = async () => {
     const w = getWindow();
     if (!w || w.isDestroyed() || opening) return; // a second press while opening is the same press
-    const wasOpen = !!bounds;
+    const wasOpen = overlayOn;
     if (!wasOpen && Object.values(sessions).some(s => s.running)) { setOverlay(true); await opening; }
     else if (!wasOpen) { if (w.isMinimized()) w.restore(); w.show(); w.focus(); }
     if (!w.isDestroyed()) w.webContents.send('console:overlay-shortcut');
   };
   native.on(event => { if (event.event === 'home') void openOverlay(); });
   handle('console:overlay-mode', (_e, value) => setOverlay(value));
+  handle('console:splash-mode', (_e, value) => setSplash(value));
   return { openOverlay };
 };
 module.exports.validPath = validPath;

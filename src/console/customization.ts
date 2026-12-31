@@ -27,6 +27,10 @@ export type GameCustomization = {
   soundtrack?: Soundtrack;
   /** `false` turns automatic soundtrack discovery off for this game. */
   autoSoundtrack?: boolean;
+  /** Custom splash shown full screen from Play until the game window is ready. */
+  splash?: import("@/lib/game-splash").GameSplash;
+  /** `false` after the owner removed a splash: one found in the game folder is not picked up again by itself. */
+  splashAuto?: boolean;
 };
 
 type CustomMap = Record<string, GameCustomization>;

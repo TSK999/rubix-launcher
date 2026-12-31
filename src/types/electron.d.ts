@@ -98,6 +98,10 @@ declare global {
         closeGame?: (payload: { exePath?: string }) => Promise<{ ok: boolean; error?: string }>;
         controllerBattery?: () => Promise<{ ok: boolean; error?: string; controllers?: { index: number; wired: boolean; level: string }[]; dualsense?: { percent: number; charging: boolean; bluetooth: boolean }[] }>;
         overlayMode?: (open: boolean) => Promise<{ ok: boolean }>;
+        /** Borrows the main window borderless and full screen while a game splash shows. Absent before 1.9.3. */
+        splashMode?: (on: boolean) => Promise<{ ok: boolean }>;
+        /** Read-only search of the game's own folder for a splash image such as xbs_splash.png. */
+        splashDetect?: (payload: { exePath?: string; steamAppId?: number }) => Promise<{ ok: boolean; found?: boolean; name?: string; dataUrl?: string; error?: string }>;
         onOverlayFrame?: (cb: (dataUrl: string | null) => void) => () => void;
         gameStatus?: (payload: { exePath?: string }) => Promise<import("@/console/native").GameNativeStatus>;
         pauseGame?: (payload: { exePath?: string }) => Promise<{ ok: boolean; error?: string }>;

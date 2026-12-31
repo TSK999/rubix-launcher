@@ -59,3 +59,9 @@
 - [x] 136 app tests, six Python recovery tests, six running-app checks pass; production build passes. Cohesive final-pass installer and native acceptance checklist prepared; final installer integrity and extracted archive/source synchronization checked; installer/report delivered.
 - [x] Same 84-game browser production benchmark: RC2 median 262.23 ms, candidate 231.32 ms (five samples each). No slowdown reproduced; Windows/1.9.0 acceptance remains open.
 - [ ] Physical Windows/controller/fullscreen/audio/upgrade and timing acceptance: Windows hardware unavailable here.
+
+# Custom splash screens
+- [x] Per-game splash (PNG/JPG/JPEG/WebP) in Console Customise and the Desktop edit dialog: choose, preview, replace, remove, Fill/Fit/Stretch, optional indicator, minimum display time; image copied into Rubix storage, game folders read-only.
+- [x] Automatic pick-up of `xbs_splash.*` / `splash.*` / `splashscreen.*` beside a local executable or in an installed Steam folder; never replaces a chosen splash, not repeated after removal.
+- [x] Launch: shown from Play until the session scan reports a responsive game window; failure, cancel, 180 s timeout, page reload and a 200 s main-process backstop all restore the window. Wrapper exit (Vodka) keeps the splash until another window is in front or 8 s pass.
+- [ ] Windows acceptance with a native executable, a Steam game, an external launcher and a Vodka-wrapped game: not run here (no Windows hardware). For a Vodka entry the game's real folder is unknown, so automatic pick-up searches the wrapper's folder only.

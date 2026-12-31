@@ -113,7 +113,7 @@ class UploadStore {
       if (!user) throw new Error("Not signed in");
 
       if (job.visibility === "private") {
-        const {data,error} = await supabase.rpc("private_clip_storage_ready");
+        const {data,error} = await (supabase as unknown as { rpc: (fn: string, args?: Record<string, unknown>) => Promise<{ data: unknown; error: { code?: string } | null }> }).rpc("private_clip_storage_ready");
         if (error || !data) throw Error("Private uploads require verified private storage. Your local clip is preserved.");
       }
       // 1. Create shared_clips row (status=pending) — get slug + id

@@ -96,6 +96,8 @@ contextBridge.exposeInMainWorld("rubix", {
     closeGame: (payload) => ipcRenderer.invoke("console:close-game", payload),
     controllerBattery: () => ipcRenderer.invoke("console:controller-battery"),
     overlayMode: (open) => ipcRenderer.invoke("console:overlay-mode", open),
+    splashMode: (on) => ipcRenderer.invoke("console:splash-mode", on),
+    splashDetect: (payload) => ipcRenderer.invoke("console:splash-detect", payload),
     gameStatus: (payload) => ipcRenderer.invoke("console:game-status", payload),
     pauseGame: (payload) => ipcRenderer.invoke("console:pause-game", payload),
     unpauseGame: (payload) => ipcRenderer.invoke("console:unpause-game", payload),

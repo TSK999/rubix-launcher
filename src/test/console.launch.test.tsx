@@ -10,12 +10,12 @@ function render(node: React.ReactNode) {
 function cleanup() { for (const {root,el} of mounted.splice(0)) { act(() => root.unmount()); el.remove(); } }
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, expect, it, vi } from 'vitest';
-const h = vi.hoisted(() => ({ launch:vi.fn(), update:vi.fn(), scan:{ok:true,sessions:[] as any[],freeMem:8*1024**3}, focus:vi.fn(),ctx:null as any, refetch:vi.fn(), suppress:vi.fn() }));
+const h = vi.hoisted(() => ({ custom:{} as any, launch:vi.fn(), update:vi.fn(), scan:{ok:true,sessions:[] as any[],freeMem:8*1024**3}, focus:vi.fn(),ctx:null as any, refetch:vi.fn(), suppress:vi.fn() }));
 vi.mock('@/hooks/useRubixAuth',()=>({useRubixAuth:()=>({user:null,profile:null})}));
 vi.mock('@/hooks/useGamePlaytimes',()=>({useGamePlaytimes:()=>new Map()}));
 vi.mock('@/lib/launch-game',()=>({launchLibraryGame:h.launch}));
 vi.mock('@/console/data',()=>({canDetectRunning:()=>true,statusOf:()=> 'installed',updateLibraryGame:h.update,useLibraryGames:()=>[{id:'g',title:'Game',path:'C:\\Games\\Game.exe'}],useSpotify:()=>({track:null}),useSteamInstalled:()=>null}));
-vi.mock('@/console/customization',()=>({getCustomization:()=>({}),setCustomization:vi.fn(),useCustomizations:()=>({})}));
+vi.mock('@/console/customization',()=>({getCustomization:()=>h.custom,setCustomization:vi.fn(),useCustomizations:()=>({})}));
 vi.mock('@/console/settings',()=>({setPreferredInterface:vi.fn(),useConsoleSettings:()=>({sessionLimit:3,autoSoundtracks:false,musicEnabled:false,ambienceEnabled:false})}));
 vi.mock('@/console/playerConnect',()=>({usePlayerConnect:()=>({playing:false})}));
 vi.mock('@/console/autoOst',()=>({autoThemeOf:()=>null,refreshTheme:vi.fn(),syncSoundtracks:vi.fn(),useOstEntries:()=>({})}));
@@ -27,7 +27,7 @@ import { ConsoleProvider, useConsole } from '@/console/ConsoleContext';
 function Probe(){h.ctx=useConsole(); return <div>{h.ctx.launching ? 'launching':'idle'}</div>;}
 const mount=()=>{ if (!h.refetch.getMockImplementation()) h.refetch.mockImplementation(async()=>({data:h.scan})); return render(<MemoryRouter><ConsoleProvider><Probe /></ConsoleProvider></MemoryRouter>); };
 const game={id:'g',title:'Game',path:'C:\\Games\\Game.exe'} as any;
-afterEach(()=>{cleanup();vi.useRealTimers();vi.clearAllMocks();h.refetch.mockReset();h.scan={ok:true,sessions:[],freeMem:8*1024**3};delete window.rubix;});
+afterEach(()=>{h.custom={};cleanup();vi.useRealTimers();vi.clearAllMocks();h.refetch.mockReset();h.scan={ok:true,sessions:[],freeMem:8*1024**3};delete window.rubix;});
 it('clears a rejected launch and leaves the saved library intact',async()=>{
   const library='[{"id":"keep","title":"Manual game"}]';localStorage.setItem('rubix-launcher-games',library);
   h.launch.mockRejectedValueOnce(Error('missing executable'));mount();
@@ -90,4 +90,47 @@ it("never launches from a failed refetch containing stale success data",async()=
   h.refetch.mockResolvedValue({isError:true,data:h.scan});mount();
   await act(async()=>h.ctx.launch(game));
   expect(h.launch).not.toHaveBeenCalled();
+});
+
+const withSplash = (minSeconds: number) => ({ splash: { src: 'file:g:splash:1', minSeconds } });
+const again = () => <MemoryRouter><ConsoleProvider><Probe /></ConsoleProvider></MemoryRouter>;
+it('holds a custom splash for its minimum display time, then hands off to the game once', async () => {
+  vi.useFakeTimers(); h.custom = withSplash(4);
+  h.launch.mockResolvedValue({ok:true}); h.focus.mockResolvedValue({ok:true});
+  window.rubix={console:{sessions:vi.fn(),resumeGame:h.focus}} as any;
+  const view=mount(); await act(async()=>h.ctx.launch(game));
+  h.scan={...h.scan,sessions:[{id:'g',running:true,window:true,responsive:true}]};
+  await act(async()=>view.rerender(again()));
+  expect(h.ctx.launching).not.toBeNull(); expect(h.focus).not.toHaveBeenCalled();
+  await act(async()=>{ vi.advanceTimersByTime(3900); });
+  expect(h.ctx.launching).not.toBeNull();
+  await act(async()=>{ vi.advanceTimersByTime(200); });
+  expect(h.ctx.launching).toBeNull(); expect(h.focus).toHaveBeenCalledTimes(1);
+});
+it('cancelling during the minimum display time removes the splash and never pulls the game forward', async () => {
+  vi.useFakeTimers(); h.custom = withSplash(10);
+  h.launch.mockResolvedValue({ok:true}); h.focus.mockResolvedValue({ok:true});
+  window.rubix={console:{sessions:vi.fn(),resumeGame:h.focus}} as any;
+  const view=mount(); await act(async()=>h.ctx.launch(game));
+  h.scan={...h.scan,sessions:[{id:'g',running:true,window:true,responsive:true}]};
+  await act(async()=>view.rerender(again()));
+  act(()=>h.ctx.cancelLaunch()); expect(h.ctx.launching).toBeNull();
+  await act(async()=>{ vi.advanceTimersByTime(11000); });
+  expect(h.focus).not.toHaveBeenCalled();
+});
+it('keeps a custom splash briefly when a wrapper process exits, and drops it once another window is in front', async () => {
+  vi.useFakeTimers(); h.custom = withSplash(0);
+  h.launch.mockResolvedValue({ok:true}); window.rubix={console:{sessions:vi.fn(),restore:vi.fn()}} as any;
+  const view=mount(); await act(async()=>h.ctx.launch(game));
+  h.scan={...h.scan,sessions:[{id:'g',running:true,window:false,responsive:false}]}; await act(async()=>view.rerender(again()));
+  h.scan={...h.scan,sessions:[{id:'g',running:false,window:false}]}; await act(async()=>view.rerender(again()));
+  expect(h.ctx.launching).not.toBeNull(); // the wrapper is gone, the real game is still coming up
+  act(()=>window.dispatchEvent(new Event('blur')));
+  h.scan={...h.scan}; await act(async()=>view.rerender(again()));
+  expect(h.ctx.launching).toBeNull();
+});
+it('a failed launch removes a custom splash immediately', async () => {
+  h.custom = withSplash(10); h.launch.mockResolvedValue({ok:false,kind:'error',message:'Failed'});
+  mount(); await act(async()=>h.ctx.launch(game));
+  expect(h.ctx.launching).toBeNull();
 });

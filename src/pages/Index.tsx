@@ -38,6 +38,9 @@ import { XboxImportDialog, type XboxImportGame } from "@/components/XboxImportDi
 import { RiotImportDialog, type RiotImportGame } from "@/components/RiotImportDialog";
 import { StoreIcon } from "@/components/StoreIcon";
 import { LaunchAnimation } from "@/components/LaunchAnimation";
+import { GameSplashOverlay } from "@/components/GameSplashOverlay";
+import { ensureDetectedSplash, splashOf, type ResolvedSplash } from "@/lib/game-splash";
+import { getCustomization } from "@/console/customization";
 import { QuickFindDialog } from "@/components/QuickFindDialog";
 import { searchRawg } from "@/lib/rawg";
 import { applyTheme, clearTheme, importThemeFromFile, saveTheme } from "@/lib/theme-loader";
@@ -103,6 +106,7 @@ const Index = () => {
   const [editing, setEditing] = useState<Game | null>(null);
   const [detailId, setDetailId] = useState<string | null>(null);
   const [launchingGame, setLaunchingGame] = useState<Game | null>(null);
+  const [splashRun, setSplashRun] = useState<{ game: Game; splash: ResolvedSplash; outcome: "starting" | "accepted" | "stopped"; run: number } | null>(null);
 
   useEffect(() => {
     document.title = "RUBIX Launcher — Your game library";
@@ -207,8 +211,14 @@ const Index = () => {
   };
 
   const launchGame = async (g: Game) => {
-    setLaunchingGame(g);
-    const res = await launchLibraryGame(g);
+    // A splash image in the game's folder is picked up the first time; this never waits longer than a moment.
+    await Promise.race([ensureDetectedSplash(g), new Promise((r) => window.setTimeout(r, 250))]);
+    const splash = splashOf(getCustomization(g.id));
+    const run = Date.now();
+    if (splash) setSplashRun({ game: g, splash, outcome: "starting", run });
+    else setLaunchingGame(g);
+    const res = await launchLibraryGame(g).catch((e): Awaited<ReturnType<typeof launchLibraryGame>> => ({ ok: false, kind: "error", message: "Could not start game", description: String(e) }));
+    if (splash) setSplashRun((cur) => (cur?.run === run ? { ...cur, outcome: res.ok && res.kind === "success" ? "accepted" : "stopped" } : cur));
     if (res.ok && res.kind === "success") setGames((all) =>
       all.map((x) =>
         x.id === g.id
@@ -633,6 +643,15 @@ const Index = () => {
 
       {launchingGame && (
         <LaunchAnimation game={launchingGame} onComplete={() => setLaunchingGame(null)} />
+      )}
+      {splashRun && (
+        <GameSplashOverlay
+          key={splashRun.run}
+          game={splashRun.game}
+          splash={splashRun.splash}
+          outcome={splashRun.outcome}
+          onDone={() => setSplashRun((cur) => (cur?.run === splashRun.run ? null : cur))}
+        />
       )}
 
       <GameFormDialog

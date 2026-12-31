@@ -14,6 +14,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import type { Game } from "@/lib/game-types";
+import { GameSplashSettings } from "@/components/GameSplashSettings";
 
 type RawgResult = {
   rawgId: number;
@@ -298,6 +299,7 @@ export const GameFormDialog = ({ open, onOpenChange, initial, onSubmit }: Props)
               />
             )}
           </div>
+          {initial && <GameSplashSettings game={initial} />}
         </div>
         <DialogFooter>
           <Button variant="ghost" onClick={() => onOpenChange(false)} className="rounded-xl">

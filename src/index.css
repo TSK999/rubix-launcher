@@ -865,6 +865,8 @@ All colors MUST be HSL.
   html[data-console-overlay="1"], html[data-console-overlay="1"] body, html[data-console-overlay="1"] #root { background: transparent !important; }
   .console-launch-reveal { animation: console-launch-reveal .65s cubic-bezier(.22,1,.36,1) both; }
   .console-launch-pulse { animation: console-launch-pulse 2.5s ease-in-out infinite; }
+  @keyframes game-splash-leave { to { opacity: 0; } }
+  .game-splash-leave { animation: game-splash-leave 0.4s ease-out both; }
   body[data-console-launching="1"] [data-sonner-toaster],
   body[data-console-launching="1"] [data-radix-toast-viewport] { visibility: hidden; pointer-events: none; }
 }

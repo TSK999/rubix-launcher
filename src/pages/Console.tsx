@@ -16,6 +16,8 @@ import { Media } from "@/console/screens/Media";
 import { Search } from "@/console/screens/Search";
 import { Settings } from "@/console/screens/Settings";
 import { ControlCentre } from "@/console/screens/ControlCentre";
+import { GameSplashImage } from "@/components/GameSplashImage";
+import { splashOf, type ResolvedSplash } from "@/lib/game-splash";
 
 const STARTUP_SEEN = "rubix:console-startup-seen";
 
@@ -137,9 +139,45 @@ const LaunchTransition = () => {
     document.body.dataset.consoleLaunching = "1";
     return () => { delete document.body.dataset.consoleLaunching; };
   }, [game]);
-  if (!game) return null;
+  // A custom splash replaces the key art. If its image can't be shown, the normal launch screen is used instead.
+  const [brokenSplash, setBrokenSplash] = useState<string | null>(null);
+  const configured = game ? splashOf(c.customs[game.id]) : null;
+  const splash = configured && configured.src !== brokenSplash ? configured : null;
+  const lastSplash = useRef<ResolvedSplash | null>(null);
+  if (game) lastSplash.current = splash;
+  // Fades out instead of cutting to the launcher. The fading layer takes no input and removes itself.
+  const [leaving, setLeaving] = useState<ResolvedSplash | null>(null);
+  useEffect(() => {
+    if (game) { setLeaving(null); return; }
+    const last = lastSplash.current;
+    lastSplash.current = null;
+    if (!last) return;
+    setLeaving(last);
+    const t = window.setTimeout(() => setLeaving(null), 450);
+    return () => window.clearTimeout(t);
+  }, [game]);
+  const splashActive = !!game && !!splash;
+  useEffect(() => {
+    if (!splashActive) return;
+    void window.rubix?.console?.splashMode?.(true);
+    return () => { void window.rubix?.console?.splashMode?.(false); };
+  }, [splashActive]);
+  if (!game) return leaving ? (
+    <div className="game-splash-leave pointer-events-none fixed inset-0 z-[80]" aria-hidden="true">
+      <GameSplashImage splash={{ ...leaving, indicator: false }} />
+    </div>
+  ) : null;
   const custom = c.customs[game.id] ?? {};
   const art = artworkFor(game, custom);
+  if (splash) return (
+    <FocusScope onBack={c.cancelLaunch} className="console-fade-in-fast fixed inset-0 z-[80] overflow-hidden bg-background" role="status" aria-label="Launching game">
+      <GameSplashImage splash={splash} onError={() => setBrokenSplash(splash.src)} />
+      <NavButton navDefault aria-label="Return to Console" onClick={c.cancelLaunch} className="absolute bottom-[5vh] right-[5vw] flex items-center gap-2 rounded-full bg-background/45 px-4 py-2 text-base text-foreground/70 backdrop-blur-md focus:text-foreground focus:shadow-none">
+        <Glyph action="back" />
+        Cancel
+      </NavButton>
+    </FocusScope>
+  );
   return (
     <FocusScope onBack={c.cancelLaunch} className="console-fade-in-fast fixed inset-0 z-[80] overflow-hidden bg-background" role="status" aria-label="Launching game">
       {/* The selected tile opens into the game's own key art, which keeps slowly pushing in until the game takes over. */}

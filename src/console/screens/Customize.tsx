@@ -10,6 +10,8 @@ import { AUDIO_ACCEPT, IMAGE_ACCEPT, canPlayAudio, deleteFile, resolveMediaUrl, 
 import { artworkFor, titleOf, updateLibraryGame } from "../data";
 import { autoThemeOf, nextTheme, ostApi, useOstEntries, useOstProgress } from "../autoOst";
 import { useConsoleSettings } from "../settings";
+import { GameSplashImage } from "@/components/GameSplashImage";
+import { SPLASH_ACCEPT, SPLASH_FITS, SPLASH_MAX_SECONDS, canDetectSplash, detectSplash, ensureDetectedSplash, nextFit, removeSplash, saveSplashFile, splashOf, updateSplash } from "@/lib/game-splash";
 import { ActionRow, Art, InfoRow, SectionTitle, StepperRow, TextPrompt, ToggleRow, Unavailable } from "../ui";
 
 const EMPTY_TRACK: Soundtrack = { src: "", start: 0, volume: 0.8, loop: true, alternates: [] };
@@ -32,7 +34,13 @@ export const Customize = ({ id }: { id: string }) => {
   const [covers, setCovers] = useState<CoverCandidate[] | "loading" | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
-  const fileTarget = useRef<{ accept: string; apply: (ref: string, name: string) => void; audio?: boolean } | null>(null);
+  const fileTarget = useRef<{ accept: string; apply: (ref: string, name: string) => void; audio?: boolean; handle?: (file: File) => void } | null>(null);
+  const [detecting, setDetecting] = useState(false);
+  // A splash image sitting in the game folder is picked up once, unless the owner removed one before.
+  useEffect(() => {
+    if (game) void ensureDetectedSplash(game);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id]);
   const track = custom.soundtrack ?? EMPTY_TRACK;
   const settings = useConsoleSettings();
   const ost = useOstEntries();
@@ -91,6 +99,7 @@ export const Customize = ({ id }: { id: string }) => {
   const onFile = async (file?: File) => {
     const target = fileTarget.current;
     if (!file || !target) return;
+    if (target.handle) return target.handle(file);
     if (target.audio && !canPlayAudio(file)) {
       toast.error("This audio format can't be played here", { description: "Try MP3, WAV, OGG or FLAC." });
       return;
@@ -165,6 +174,30 @@ export const Customize = ({ id }: { id: string }) => {
     </div>
   );
 
+  const splash = splashOf(custom);
+  const pickSplash = () => {
+    fileTarget.current = {
+      accept: SPLASH_ACCEPT,
+      apply: () => undefined,
+      handle: (file) => void saveSplashFile(id, file).then((res) => (res.ok ? toast.success("Splash screen updated") : toast.error("Splash not changed", { description: res.error }))),
+    };
+    if (fileRef.current) {
+      fileRef.current.accept = SPLASH_ACCEPT;
+      fileRef.current.value = "";
+      fileRef.current.click();
+    }
+  };
+  const findSplash = () => {
+    setDetecting(true);
+    void detectSplash(game)
+      .then((res) => {
+        if (res === "applied") toast.success("Splash image found and copied", { description: "The file in the game folder is unchanged." });
+        else if (res === "none") toast("No splash image was found in this game's folder");
+        else toast.error("The game folder could not be searched");
+      })
+      .finally(() => setDetecting(false));
+  };
+
   const exeGame = !!game.path && /\.exe$/i.test(game.path);
 
   return (
@@ -236,6 +269,57 @@ export const Customize = ({ id }: { id: string }) => {
         }} />
         {game.steamAppId && <div className="py-3"><p className="mb-3 text-sm text-foreground/55">Official alternatives — selecting one replaces only the cover reference, never deletes your uploaded file.</p><div data-nav-row="" className="flex gap-4 p-2">{artworkFor(game, {}).cover.filter(url => url.includes("steamstatic.com")).map((url, i) => <NavButton key={url} aria-label={`Use Steam artwork ${i + 1}`} className="w-28 overflow-hidden rounded-lg bg-foreground/10" onClick={() => set({ cover: url })}><span className="block h-28"><Art key={artVersion} tile sources={[url]} alt="" className="h-full w-full object-cover" /></span></NavButton>)}</div></div>}
         <ActionRow label="Fill in missing artwork and details" hint="Looks the game up in the launcher's game database" disabled={busy} onClick={() => void autoFill()} />
+
+        <div className="pt-4">
+          <SectionTitle>Splash screen</SectionTitle>
+        </div>
+        <div className="grid grid-cols-[1fr_auto_auto] gap-2" data-nav-row="">
+          <ActionRow
+            label="Splash image"
+            hint="PNG, JPG or WebP. Shown full screen from Play until the game window is ready."
+            value={splash ? `${splash.name ?? "Uploaded image"}${splash.detected ? " · from game folder" : ""}` : "None"}
+            onClick={pickSplash}
+          />
+          <NavButton className="rounded-lg bg-foreground/10 px-5 text-base focus:bg-foreground focus:text-background" onClick={pickSplash}>
+            {splash ? "Replace" : "Choose"}
+          </NavButton>
+          <NavButton
+            disabled={!splash}
+            className="rounded-lg bg-foreground/10 px-5 text-base focus:bg-foreground focus:text-background"
+            onClick={() => void removeSplash(id).then((ok) => ok && toast("Splash screen removed"))}
+          >
+            Remove
+          </NavButton>
+        </div>
+        <ActionRow
+          label="Find in game folder"
+          hint="Looks for a splash image such as xbs_splash.png beside the game. The game's files are only read, never changed."
+          value={detecting ? "Searching…" : undefined}
+          disabled={detecting || !canDetectSplash(game)}
+          onClick={findSplash}
+        />
+        {!canDetectSplash(game) && (
+          <Unavailable>
+            {window.rubix?.console?.splashDetect
+              ? "This game is started by another launcher, so Rubix does not know its folder. Choose an image yourself instead."
+              : "Searching the game folder needs the Rubix desktop app on Windows. You can still choose an image yourself."}
+          </Unavailable>
+        )}
+        <StepperRow
+          label="Scaling"
+          hint={splash ? SPLASH_FITS.find((f) => f.value === splash.fit)?.hint : undefined}
+          display={splash ? SPLASH_FITS.find((f) => f.value === splash.fit)!.label : "Fill"}
+          disabled={!splash}
+          onStep={(d) => splash && updateSplash(id, { fit: nextFit(splash.fit, d) })}
+        />
+        <ToggleRow label="Loading indicator" hint="A thin moving line along the bottom edge" value={!!splash?.indicator} disabled={!splash} onChange={(v) => updateSplash(id, { indicator: v })} />
+        <StepperRow
+          label="Minimum display time"
+          hint="The splash stays at least this long, even if the game is ready sooner"
+          display={`${splash?.minSeconds ?? 2}s`}
+          disabled={!splash}
+          onStep={(d) => splash && updateSplash(id, { minSeconds: Math.min(SPLASH_MAX_SECONDS, Math.max(0, splash.minSeconds + d)) })}
+        />
 
         <div className="pt-4">
           <SectionTitle>Soundtrack</SectionTitle>
@@ -352,6 +436,14 @@ export const Customize = ({ id }: { id: string }) => {
             {previewing ? "Stop preview" : "Preview soundtrack"}
           </NavButton>
         </div>
+        {splash && (
+          <div className="mt-5">
+            <SectionTitle>Splash preview</SectionTitle>
+            <div className="relative aspect-video overflow-hidden rounded-xl bg-foreground/10" data-testid="splash-preview">
+              <GameSplashImage splash={splash} />
+            </div>
+          </div>
+        )}
         <p className="mt-4 text-sm text-foreground/55">
           Changes save as you make them. Uploads open your computer's file picker.
         </p>
