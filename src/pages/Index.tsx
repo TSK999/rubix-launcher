@@ -212,7 +212,9 @@ const Index = () => {
 
   const launchGame = async (g: Game) => {
     // A splash image in the game's folder is picked up the first time; this never waits longer than a moment.
-    await Promise.race([ensureDetectedSplash(g), new Promise((r) => window.setTimeout(r, 250))]);
+    // A game that already has a splash, or has none to find, starts with no wait at all.
+    if (!splashOf(getCustomization(g.id)))
+      await Promise.race([ensureDetectedSplash(g), new Promise((r) => window.setTimeout(r, 250))]);
     const splash = splashOf(getCustomization(g.id));
     const run = Date.now();
     if (splash) setSplashRun({ game: g, splash, outcome: "starting", run });

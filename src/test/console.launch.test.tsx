@@ -134,3 +134,28 @@ it('a failed launch removes a custom splash immediately', async () => {
   mount(); await act(async()=>h.ctx.launch(game));
   expect(h.ctx.launching).toBeNull();
 });
+it('shows the launch screen on the first press, before the running-games check has answered', async () => {
+  window.rubix={console:{sessions:vi.fn()}} as never;
+  let answer: (v: unknown) => void = () => {};
+  h.refetch.mockReturnValue(new Promise(r => { answer = r; }));
+  h.launch.mockResolvedValue({ok:true}); mount();
+  act(()=>{ void h.ctx.launch(game); });
+  expect(h.ctx.launching).not.toBeNull(); expect(h.launch).not.toHaveBeenCalled();
+  await act(async()=>{ answer({data:h.scan}); });
+  expect(h.launch).toHaveBeenCalledTimes(1); expect(h.ctx.launching).not.toBeNull();
+});
+it('takes the launch screen down again when the check finds the game already running', async () => {
+  window.rubix={console:{sessions:vi.fn()}} as never;
+  h.refetch.mockResolvedValue({data:{ok:true,sessions:[{id:'g',running:true}],freeMem:8*1024**3}});
+  mount(); await act(async()=>h.ctx.launch(game));
+  expect(h.ctx.launching).toBeNull(); expect(h.launch).not.toHaveBeenCalled();
+});
+it('does not start the game when Cancel is pressed while the check is still running', async () => {
+  window.rubix={console:{sessions:vi.fn()}} as never;
+  let answer: (v: unknown) => void = () => {};
+  h.refetch.mockReturnValue(new Promise(r => { answer = r; }));
+  mount(); act(()=>{ void h.ctx.launch(game); });
+  act(()=>h.ctx.cancelLaunch());
+  await act(async()=>{ answer({data:h.scan}); });
+  expect(h.launch).not.toHaveBeenCalled(); expect(h.ctx.launching).toBeNull();
+});

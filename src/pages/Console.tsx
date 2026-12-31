@@ -171,7 +171,10 @@ const LaunchTransition = () => {
   const art = artworkFor(game, custom);
   if (splash) return (
     <FocusScope onBack={c.cancelLaunch} className="console-fade-in-fast fixed inset-0 z-[80] overflow-hidden bg-background" role="status" aria-label="Launching game">
-      <GameSplashImage splash={splash} onError={() => setBrokenSplash(splash.src)} />
+      {/* The selected tile opens into the splash, the same way it opens into key art. */}
+      <div className="console-launch-reveal absolute inset-0" style={{ "--launch-origin": origin } as React.CSSProperties}>
+        <GameSplashImage splash={splash} onError={() => setBrokenSplash(splash.src)} />
+      </div>
       <NavButton navDefault aria-label="Return to Console" onClick={c.cancelLaunch} className="absolute bottom-[5vh] right-[5vw] flex items-center gap-2 rounded-full bg-background/45 px-4 py-2 text-base text-foreground/70 backdrop-blur-md focus:text-foreground focus:shadow-none">
         <Glyph action="back" />
         Cancel

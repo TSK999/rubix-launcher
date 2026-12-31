@@ -209,7 +209,9 @@ export const ConsoleProvider = ({ children }: { children: ReactNode }) => {
     manager.setSuppressed("launch", false);
   }, [manager]);
 
+  const cancelled = useRef(false);
   const cancelLaunch = useCallback(() => {
+    cancelled.current = true;
     setLaunching(null);
     finishSession();
   }, [finishSession]);
@@ -217,7 +219,13 @@ export const ConsoleProvider = ({ children }: { children: ReactNode }) => {
   const preflight = useRef(false);
   const launch = useCallback(async (g: Game) => {
     if (preflight.current) return;
+    if (launchedRef.current && !launchedRef.current.seenRunning && !launchedRef.current.blurred) { toast("A game launch is already being tracked. Return to the interface first."); return; }
     preflight.current = true;
+    // The launch screen answers the press at once; the safety checks below run underneath it.
+    cancelled.current = false;
+    playSfx("confirm");
+    setLaunching(g);
+    const stop = () => setLaunching(cur => (cur?.id === g.id ? null : cur));
     let latest = sessions.data;
     try {
       if (window.rubix?.console?.sessions) {
@@ -225,16 +233,14 @@ export const ConsoleProvider = ({ children }: { children: ReactNode }) => {
         if (scan.isError || !scan.data?.ok) throw Error("Scan unavailable");
         latest = scan.data;
       }
-    } catch { toast.error("Could not check running games", { description: "Use Alt+Tab to check for an existing game before trying again." }); return; }
+    } catch { stop(); toast.error("Could not check running games", { description: "Use Alt+Tab to check for an existing game before trying again." }); return; }
     finally { preflight.current = false; }
-    if (window.rubix?.console?.sessions && latest?.ok === false) { toast.error("Game process detection is unavailable", { description: "No second instance was started. Check running games with Alt+Tab." }); return; }
-    if (launchedRef.current && !launchedRef.current.seenRunning && !launchedRef.current.blurred) { toast("A game launch is already being tracked. Return to the interface first."); return; }
+    if (window.rubix?.console?.sessions && latest?.ok === false) { stop(); toast.error("Game process detection is unavailable", { description: "No second instance was started. Check running games with Alt+Tab." }); return; }
     finishSession();
-    if (latest?.sessions?.some(s => s.id === g.id && s.running)) { toast("This game is already running. Use Resume or Alt+Tab."); return; }
+    if (latest?.sessions?.some(s => s.id === g.id && s.running)) { stop(); toast("This game is already running. Use Resume or Alt+Tab."); return; }
     const warning = sessionWarnings(latest?.sessions ?? [], settings.sessionLimit, latest?.freeMem);
-    if (warning.overLimit || warning.lowMemory) { toast.error("Close an active game before starting another", { description: warning.lowMemory ? "Less than 2 GB of memory is available." : "Your active-session limit has been reached." }); return; }
-    playSfx("confirm");
-    setLaunching(g);
+    if (warning.overLimit || warning.lowMemory) { stop(); toast.error("Close an active game before starting another", { description: warning.lowMemory ? "Less than 2 GB of memory is available." : "Your active-session limit has been reached." }); return; }
+    if (cancelled.current) return; // Cancel was pressed while the checks ran
     void ensureDetectedSplash(g); // a splash found in the game folder fades in as soon as it is copied
     manager.setSuppressed("launch", true);
     const attempt = { id: g.id, at: Date.now(), seenRunning: false, blurred: false, accepted: false, handedOff: false, goneAt: 0 };

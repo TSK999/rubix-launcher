@@ -95,7 +95,7 @@ export const GameSplashOverlay = ({ game, splash, outcome, onDone }: Props) => {
     <div
       role="status"
       aria-label={`Starting ${game.title}`}
-      className={`fixed inset-0 z-[100] bg-background transition-opacity duration-300 ${leaving ? "pointer-events-none opacity-0" : "animate-enter opacity-100"}`}
+      className={`fixed inset-0 z-[100] bg-background ${leaving ? "pointer-events-none opacity-0 transition-opacity duration-300" : "game-splash-enter"}`}
     >
       <GameSplashImage splash={splash} onError={() => finish("stopped")} />
       <button

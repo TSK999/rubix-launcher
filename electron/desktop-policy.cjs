@@ -4,19 +4,37 @@ const { pathToFileURL } = require('node:url');
 const documentUrl = pathToFileURL(path.resolve(__dirname, '../dist/index.html')).href;
 const local = url => typeof url === 'string' && url.split('#')[0] === documentUrl;
 function bind(ipc, getWindow) {
-  const approvals = new Set();
+  // A plain game program started without arguments needs no prompt. Anything that could run a
+  // command (arguments, scripts, shortcuts, Windows' own programs) is asked about once and remembered.
+  let approvals = null;
+  const storeFile = () => path.join(require("electron").app.getPath("userData"), "launch-approvals.json");
+  function remembered() {
+    if (approvals) return approvals;
+    approvals = new Set();
+    try {
+      const saved = JSON.parse(fs.readFileSync(storeFile(), "utf8"));
+      if (Array.isArray(saved)) for (const id of saved.slice(-500)) if (typeof id === "string") approvals.add(id);
+    } catch { /* no approvals saved yet */ }
+    return approvals;
+  }
+  function remember(id) {
+    const set = remembered();
+    set.add(id);
+    try { fs.writeFileSync(storeFile(), JSON.stringify([...set].slice(-500))); } catch { /* asked again next time */ }
+  }
   async function approve(target, args="") {
-    const { dialog }=require("electron");
     if (!executable(target) || typeof args!=="string" || args.length>2000) return false;
+    if (plainGame(target, args)) return true;
     const id=JSON.stringify([target,args]);
-    if (approvals.has(id)) return true;
+    if (remembered().has(id)) return true;
+    const { dialog }=require("electron");
     const result = await dialog.showMessageBox(getWindow(), {
-      type:"question", message:"Launch this local game?",
-      detail:target+(args?"\nArguments: "+args:""), buttons:["Cancel","Launch"],
-      defaultId:0, cancelId:0, checkboxLabel:"Remember for this Launcher session", checkboxChecked:true
+      type:"question", message:"Allow Rubix to start this?",
+      detail:target+(args?"\nArguments: "+args:"")+"\n\nYou will not be asked about it again.", buttons:["Cancel","Allow"],
+      defaultId:0, cancelId:0
     });
     if (result.response!==1) return false;
-    if (result.checkboxChecked) approvals.add(id);
+    remember(id);
     return true;
   }
   function frame(f) {
@@ -68,6 +86,12 @@ function executable(target) {
   return typeof target === 'string' && path.isAbsolute(target) && !target.startsWith('\\\\') &&
     (process.platform !== 'win32' || /^[a-z]:[\\/].+\.(exe|lnk|bat|cmd)$/i.test(target)) && fs.existsSync(target);
 }
+function plainGame(target, args) {
+  if (args || process.platform !== 'win32' || !/\.exe$/i.test(target)) return false;
+  const file = path.win32.normalize(target).toLowerCase();
+  const system = path.win32.normalize(process.env.SystemRoot || 'C:\\Windows').toLowerCase();
+  return file !== system && !file.startsWith(system + '\\');
+}
 function gameUrl(target) {
   try {
     const u = new URL(target);
@@ -79,4 +103,4 @@ const spawnResult = child => new Promise(resolve => {
   child.once('error', error => resolve({ok:false,error:error.message}));
   child.once('spawn', () => { child.unref(); resolve({ok:true}); });
 });
-module.exports = { bind, protect, executable, gameUrl, spawnResult };
+module.exports = { bind, protect, executable, gameUrl, plainGame, spawnResult };
