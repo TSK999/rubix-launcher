@@ -5,6 +5,8 @@ import { describe, expect, it, vi } from 'vitest';
 
 const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(24, 1)]);
 const JPG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(24, 1)]);
+type Reply = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+type Handler = (event: { sender: unknown }, payload: unknown) => Promise<Reply>;
 type Entry = { bytes?: Buffer; link?: boolean; size?: number };
 
 /** A fake disk keyed by lower-cased Windows paths. It has no way to write: any attempt throws. */
@@ -27,10 +29,10 @@ function detectFixture(files: Record<string, Entry>, steam: { appId: number; dir
     lstat: async (file: string) => { const e = disk.get(file.toLowerCase()); if (!e) throw Error('ENOENT'); return { isFile: () => true, isSymbolicLink: () => !!e.link, size: e.size ?? e.bytes!.length }; },
     readFile: async (file: string) => { reads.push(file); return disk.get(file.toLowerCase())!.bytes!; },
   };
-  const sender = {}; let handler: any;
-  const module = { exports: {} as any };
+  const sender = {}; let handler: Handler = async () => ({});
+  const module = { exports: (() => undefined) as (getWindow: () => unknown) => void };
   vm.runInNewContext(readFileSync('electron/console-splash.cjs', 'utf8'), { module, Buffer, process: { platform: 'win32' }, require: (n: string) => {
-    if (n === 'electron') return { ipcMain: { handle: (_n: string, fn: any) => (handler = fn) } };
+    if (n === 'electron') return { ipcMain: { handle: (_n: string, fn: Handler) => (handler = fn) } };
     if (n === 'node:fs/promises') return fs;
     if (n === 'node:path') return path;
     if (n === './console-steam-paths.cjs') return async () => steam;
@@ -88,15 +90,15 @@ describe('splash discovery in a game folder', () => {
 });
 
 function windowFixture(startFullscreen: boolean) {
-  const handlers = new Map<string, any>(); const log: string[] = []; const events = new Map<string, () => void>();
+  const handlers = new Map<string, Handler>(); const log: string[] = []; const events = new Map<string, () => void>();
   let fullscreen = startFullscreen;
   const wc = { send() {}, on: (name: string, fn: () => void) => events.set(name, fn) };
   const win = { webContents: wc, isDestroyed: () => false, isFocused: () => true, isMinimized: () => false, show() { log.push('show'); }, focus() { log.push('focus'); }, restore() {}, maximize() { log.push('maximize'); },
     getBounds: () => ({ x: 10, y: 10, width: 1280, height: 720 }), isFullScreen: () => fullscreen, isMaximized: () => false,
     setFullScreen: (v: boolean) => { fullscreen = v; log.push(`fullscreen:${v}`); }, setBounds: () => log.push('bounds'), setAlwaysOnTop: (v: boolean) => log.push(`top:${v}`) };
-  const sandbox = { module: { exports: {} as any }, process: { platform: 'win32' }, Buffer, setTimeout, clearTimeout, setInterval: () => ({ unref() {} }), clearInterval() {}, __dirname: '/electron', require: (name: string) => {
+  const sandbox = { module: { exports: (() => undefined) as (getWindow: () => unknown) => void }, process: { platform: 'win32' }, Buffer, setTimeout, clearTimeout, setInterval: () => ({ unref() {} }), clearInterval() {}, __dirname: '/electron', require: (name: string) => {
     if (name === './console-steam-paths.cjs') return async () => [];
-    if (name === 'electron') return { app: { getPath: () => '/u', on() {} }, ipcMain: { handle: (n: string, fn: any) => handlers.set(n, fn) }, screen: { getDisplayMatching: () => ({ id: 1, size: { width: 1280, height: 720 } }) }, desktopCapturer: { getSources: async () => [] } };
+    if (name === 'electron') return { app: { getPath: () => '/u', on() {} }, ipcMain: { handle: (n: string, fn: Handler) => handlers.set(n, fn) }, screen: { getDisplayMatching: () => ({ id: 1, size: { width: 1280, height: 720 } }) }, desktopCapturer: { getSources: async () => [] } };
     if (name === 'node:path') return path;
     if (name === 'node:os') return { freemem: () => 1, totalmem: () => 1 };
     if (name === 'node:fs') return { readFileSync: () => '{}', writeFileSync() {}, renameSync() {} };
@@ -105,7 +107,7 @@ function windowFixture(startFullscreen: boolean) {
   } };
   vm.runInNewContext(readFileSync('electron/console-sessions.cjs', 'utf8'), sandbox);
   sandbox.module.exports(() => win);
-  return { log, events, invoke: (name: string, payload: unknown, sender: unknown = wc) => handlers.get(name)({ sender }, payload) };
+  return { log, events, invoke: (name: string, payload: unknown, sender: unknown = wc) => handlers.get(name)!({ sender }, payload) };
 }
 
 describe('splash window mode', () => {

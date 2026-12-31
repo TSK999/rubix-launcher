@@ -10,7 +10,7 @@ function render(node: React.ReactNode) {
 function cleanup() { for (const {root,el} of mounted.splice(0)) { act(() => root.unmount()); el.remove(); } }
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, expect, it, vi } from 'vitest';
-const h = vi.hoisted(() => ({ custom:{} as any, launch:vi.fn(), update:vi.fn(), scan:{ok:true,sessions:[] as any[],freeMem:8*1024**3}, focus:vi.fn(),ctx:null as any, refetch:vi.fn(), suppress:vi.fn() }));
+const h = vi.hoisted(() => ({ custom:{} as Record<string, unknown>, launch:vi.fn(), update:vi.fn(), scan:{ok:true,sessions:[] as any[],freeMem:8*1024**3}, focus:vi.fn(),ctx:null as any, refetch:vi.fn(), suppress:vi.fn() }));
 vi.mock('@/hooks/useRubixAuth',()=>({useRubixAuth:()=>({user:null,profile:null})}));
 vi.mock('@/hooks/useGamePlaytimes',()=>({useGamePlaytimes:()=>new Map()}));
 vi.mock('@/lib/launch-game',()=>({launchLibraryGame:h.launch}));
@@ -97,7 +97,7 @@ const again = () => <MemoryRouter><ConsoleProvider><Probe /></ConsoleProvider></
 it('holds a custom splash for its minimum display time, then hands off to the game once', async () => {
   vi.useFakeTimers(); h.custom = withSplash(4);
   h.launch.mockResolvedValue({ok:true}); h.focus.mockResolvedValue({ok:true});
-  window.rubix={console:{sessions:vi.fn(),resumeGame:h.focus}} as any;
+  window.rubix={console:{sessions:vi.fn(),resumeGame:h.focus}} as never;
   const view=mount(); await act(async()=>h.ctx.launch(game));
   h.scan={...h.scan,sessions:[{id:'g',running:true,window:true,responsive:true}]};
   await act(async()=>view.rerender(again()));
@@ -110,7 +110,7 @@ it('holds a custom splash for its minimum display time, then hands off to the ga
 it('cancelling during the minimum display time removes the splash and never pulls the game forward', async () => {
   vi.useFakeTimers(); h.custom = withSplash(10);
   h.launch.mockResolvedValue({ok:true}); h.focus.mockResolvedValue({ok:true});
-  window.rubix={console:{sessions:vi.fn(),resumeGame:h.focus}} as any;
+  window.rubix={console:{sessions:vi.fn(),resumeGame:h.focus}} as never;
   const view=mount(); await act(async()=>h.ctx.launch(game));
   h.scan={...h.scan,sessions:[{id:'g',running:true,window:true,responsive:true}]};
   await act(async()=>view.rerender(again()));
@@ -120,7 +120,7 @@ it('cancelling during the minimum display time removes the splash and never pull
 });
 it('keeps a custom splash briefly when a wrapper process exits, and drops it once another window is in front', async () => {
   vi.useFakeTimers(); h.custom = withSplash(0);
-  h.launch.mockResolvedValue({ok:true}); window.rubix={console:{sessions:vi.fn(),restore:vi.fn()}} as any;
+  h.launch.mockResolvedValue({ok:true}); window.rubix={console:{sessions:vi.fn(),restore:vi.fn()}} as never;
   const view=mount(); await act(async()=>h.ctx.launch(game));
   h.scan={...h.scan,sessions:[{id:'g',running:true,window:false,responsive:false}]}; await act(async()=>view.rerender(again()));
   h.scan={...h.scan,sessions:[{id:'g',running:false,window:false}]}; await act(async()=>view.rerender(again()));

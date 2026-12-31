@@ -19,7 +19,7 @@ describe('splash settings', () => {
     expect(splashOf({ splash: { src: 'https://example.com/a.png' } })).toBeNull(); // only Rubix-stored images
     expect(splashOf({ splash: { src: 'file:a' } })).toMatchObject({ fit: 'fill', indicator: false, minSeconds: 2 });
     expect(splashOf({ splash: { src: 'file:a', fit: 'fit', indicator: true, minSeconds: 99 } })).toMatchObject({ fit: 'fit', indicator: true, minSeconds: 15 });
-    expect(splashOf({ splash: { src: 'file:a', fit: 'tile' as any, minSeconds: -4 } })).toMatchObject({ fit: 'fill', minSeconds: 0 });
+    expect(splashOf({ splash: { src: 'file:a', fit: 'tile' as never, minSeconds: -4 } })).toMatchObject({ fit: 'fill', minSeconds: 0 });
     expect([nextFit('fill', 1), nextFit('fit', 1), nextFit('stretch', 1), nextFit('fill', -1)]).toEqual(['fit', 'stretch', 'fill', 'stretch']);
   });
   it('counts the minimum display time from the moment Play was pressed', () => {
@@ -71,7 +71,7 @@ describe('splash storage', () => {
 });
 
 describe('splash found in the game folder', () => {
-  const api = (result: unknown) => { const splashDetect = vi.fn(async () => result); window.rubix = { console: { splashDetect } } as any; return splashDetect; };
+  const api = (result: unknown) => { const splashDetect = vi.fn(async () => result); window.rubix = { console: { splashDetect } } as never; return splashDetect; };
   it('copies a detected image into Rubix storage and marks where it came from', async () => {
     const call = api({ ok: true, found: true, name: 'xbs_splash.png', dataUrl: dataUrl(PNG) });
     expect(await detectSplash(game)).toBe('applied');
